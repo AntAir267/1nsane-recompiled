@@ -48,7 +48,7 @@ void game_init(void)
     widescreen_init();
     drawdist_init();
     shadows_init();                     /* after drawdist_init: chains to its hooks */
-    headlights_init();
+    headlights_init();                  /* after shadows_init: chains to its race-start hook */
     font_init();
     fancars_init();                     /* after shadows_init: chains to its car shadow hook */
     smoke_init();                       /* after shadows_init, before taa_init: between their views */

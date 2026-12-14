@@ -470,6 +470,9 @@ static int attach_hook(CPU *c)
     double err = 0;
     if (t[0] >= n || t[1] >= n || t[2] >= n)
         why = "points the car doesn't have";
+    else if (t[0] == t[1] && t[1] == t[2])
+        err = attach_error(pts, t, p, off);     /* one point three times: the part goes on that point, as the modder means (issue #7: brake
+               calipers on a wheel's point, "18 18 18", their .vht place set aside for the menus) */
     else if ((err = attach_error(pts, t, p, off)) > ATTACH_OFF_MAX)
         why = "points in a line";
     if (log_sizes)

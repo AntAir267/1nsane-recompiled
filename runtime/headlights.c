@@ -31,6 +31,7 @@
 #include "image.h"
 #include "vk.h"
 #include "headlights.h"
+#include "funcs.h"
 
 /* ------------------------------------------------------------------ game addresses (GOG build) */
 #define CAM_X           0xa4ca90u       /* the camera, 16.16 game units */
@@ -313,6 +314,19 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
     return noses[slot].at;
 }
 
+/* 0x401580: the terrain's vertex buffers made (a race or the menus start): the cars are new. The
+   physics records sit in a fixed table, so the next event's cars have the same records; a car with as
+   many points as the last one there got that car's lamps (issue #2: "every time I start a new event the
+   lights get this offset") */
+static int (*prev_terrain_buffers)(CPU *c);
+static int terrain_buffers_hook(CPU *c)
+{
+    memset(noses, 0, sizeof noses);
+    if (logon)
+        LOG(LOG_ALWAYS, "headlights: a race or the menus start: each car's lamps worked out again");
+    return prev_terrain_buffers ? prev_terrain_buffers(c) : 0;
+}
+
 /* car p's lamps are lit (the game's: a night map) */
 static int lit(uint32_t ph)
 {
@@ -433,6 +447,8 @@ void headlights_init(void)
     allowed = !deterministic || getenv("INSANE_ENHANCED");
     if (!allowed)
         return;
+    prev_terrain_buffers = hook_terrain_buffers;
+    hook_terrain_buffers = terrain_buffers_hook;
     const char *e;
     if ((e = getenv("INSANE_HL_STRENGTH")) && atof(e) > 0)
         strength = (float)atof(e);

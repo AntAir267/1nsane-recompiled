@@ -17,6 +17,7 @@
 #include "widescreen.h"
 #include "drawdist.h"
 #include "funcs.h"
+#include "image.h"
 
 static int ws_on;
 static float ws_want;            /* requested aspect, 0 = follow the screen */
@@ -85,9 +86,20 @@ int ws_race_depth, ws_hud_depth, ws_menu_depth;
 #define WRAP(name, counter, fn) \
     static int name(CPU *c) { counter++; fn##_orig(c); counter--; return 1; }
 WRAP(race_frame_hook, ws_race_depth, F_004661c0)
+WRAP(replay_frame_hook, ws_race_depth, F_00466a90)    /* (a replay's frame: its HUD as a race's) */
 WRAP(race_dashboard_hook, ws_hud_depth, F_00462c10)
 WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
-WRAP(menu_draw_hook, ws_menu_depth, F_004759b0)
+/* A menu drawn in a race frame keeps its 4:3 layout (the pause menu, centred), except in a replay
+   (race mode 2): its controls (PLAY/PAUSE ... EXIT) sit at the 4:3 picture's left side, and go with
+   the HUD to the screen's edge (issue #9: "the replay HUD stays 4:3") */
+static int menu_draw_hook(CPU *c)
+{
+    int *d = ws_race_depth > 0 && R32(GAME_RACE_MODE) == 2 ? &ws_hud_depth : &ws_menu_depth;
+    ++*d;
+    F_004759b0_orig(c);
+    --*d;
+    return 1;
+}
 WRAP(menu_anim_hook, ws_menu_depth, F_00474cc0)
 
 void widescreen_init(void)
@@ -103,6 +115,7 @@ void widescreen_init(void)
         hook_perspective = perspective_hook;   /* also when off: the menu can turn it on */
     if (allowed) {
         hook_race_frame = race_frame_hook;
+        hook_replay_frame = replay_frame_hook;
         hook_race_dashboard = race_dashboard_hook;
         hook_race_hud = race_hud_hook;
         hook_menu_draw = menu_draw_hook;

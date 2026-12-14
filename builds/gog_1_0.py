@@ -89,6 +89,7 @@ HOOKS = {
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu
+    0x466a90: 'replay_frame',   # draws a replay's frame: the world, the dashboard, the replay's controls (widescreen.c)
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
     0x4759b0: 'menu_draw',      # draws a menu's objects
