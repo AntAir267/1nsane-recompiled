@@ -64,6 +64,15 @@ endif
 
 all: build/1nsane$(EXE)
 
+# AntiStatic changes this game needs before the toolkit releases them (patches/antistatic, its README):
+# applied to the pinned copy once (a patch already in it is left alone); deleted when the game moves to
+# a release that has them
+AS_PATCHES = $(abspath $(wildcard patches/antistatic/*.patch))
+build/obj/as-patches.stamp: $(AS_PATCHES) | build/obj
+	for p in $(AS_PATCHES); do git -C $(ANTISTATIC) apply --reverse --check $$p 2>/dev/null || \
+	  git -C $(ANTISTATIC) apply $$p || exit 1; done
+	touch $@
+
 # (the translator rewrites only the files that change and touches gen/.translated at the end of every
 # run: that stamp is the rule's target, so an unchanged translation isn't redone at every make)
 gen/.translated: $(wildcard $(ANTISTATIC)/translator/*.py) $(BUILD_CFG)
@@ -78,7 +87,7 @@ build/obj/gen_%.o: gen/%.c gen/funcs.h $(wildcard $(AS_RT)/cpu/*.h) runtime/port
 build/obj/rt_%.o: runtime/%.c runtime/*.h $(AS_H) gen/funcs.h | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
 
-build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h | build/obj
+build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h build/obj/as-patches.stamp | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
 
 # Shaders: the toolkit's runtime/d3d7/shaders, their SPIR-V headers kept in its repository.

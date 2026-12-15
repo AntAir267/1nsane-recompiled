@@ -88,11 +88,15 @@ HOOKS = {
     0x44ddc0: 'camera_set',     # (camera, player): the race view's camera (start camera, camera.c)
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
+    0x41cb20: 'incar_mirrors',  # the in-car view's mirrors (widescreen.c, issue #14)
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu
     0x466a90: 'replay_frame',   # draws a replay's frame: the world, the dashboard, the replay's controls (widescreen.c)
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
     0x4759b0: 'menu_draw',      # draws a menu's objects
+    0x4487b0: 'tex_load',       # (flags, name, levels, cache key) -> texture; flag 2: true colour (texcolour.c)
+    0x417700: 'damage_paint',   # the DirectDraw renderer's texture op 3: damage colours at 256-space texels (damagetex.c)
+    0x417390: 'damage_copy',    # its op 4: the damage layer's texels copied at 256-space texels (damagetex.c)
     0x474cc0: 'menu_anim',      # moves a menu's objects in/out (and draws them)
     # mods (mods.c): start-up, which lists the car and map folders into its stack frame; the
     # championship file, read once the lists are complete and before the car classes are

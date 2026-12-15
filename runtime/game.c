@@ -25,6 +25,9 @@ void enhanced_init(void);
 void opponents_menus_init(void);
 void classes_menus_init(void);
 void camera_init(void);
+void replaynames_init(void);
+void damagetex_init(void);
+void texcolour_init(void);
 
 /* The display layer, between pad_init and dsound_init as before. The fan content (mods_init) ran
    before settings_load there and the controllers' game layer (padgame_init) before ddraw_init;
@@ -46,6 +49,9 @@ void game_init(void)
     ifc_init();
     video_init();
     widescreen_init();
+    replaynames_init();                 /* after widescreen_init: chains to its dashboard hook */
+    damagetex_init();
+    texcolour_init();
     drawdist_init();
     shadows_init();                     /* after drawdist_init: chains to its hooks */
     headlights_init();                  /* after shadows_init: chains to its race-start hook */

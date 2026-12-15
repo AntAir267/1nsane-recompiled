@@ -83,9 +83,13 @@ static void parse(void)
    pieces go to the screen edge they sit nearest; other flat drawings of a race frame (the name
    labels over the cars) follow the widened view; menus keep their layout. */
 int ws_race_depth, ws_hud_depth, ws_menu_depth;
+extern int ws_projected_view_depth;     /* the renderer's (vk.c): views placed where the widened camera put them */
 #define WRAP(name, counter, fn) \
     static int name(CPU *c) { counter++; fn##_orig(c); counter--; return 1; }
 WRAP(race_frame_hook, ws_race_depth, F_004661c0)
+/* (the in-car view's mirrors: their views' bounds are the glass projected by the widened race camera,
+   issue #14: their pictures stopped short of the glass's outer part) */
+WRAP(incar_mirrors_hook, ws_projected_view_depth, F_0041cb20)
 WRAP(replay_frame_hook, ws_race_depth, F_00466a90)    /* (a replay's frame: its HUD as a race's) */
 WRAP(race_dashboard_hook, ws_hud_depth, F_00462c10)
 WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
@@ -115,6 +119,7 @@ void widescreen_init(void)
         hook_perspective = perspective_hook;   /* also when off: the menu can turn it on */
     if (allowed) {
         hook_race_frame = race_frame_hook;
+        hook_incar_mirrors = incar_mirrors_hook;
         hook_replay_frame = replay_frame_hook;
         hook_race_dashboard = race_dashboard_hook;
         hook_race_hud = race_hud_hook;
