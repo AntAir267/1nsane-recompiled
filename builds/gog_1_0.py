@@ -88,6 +88,7 @@ HOOKS = {
     0x44ddc0: 'camera_set',     # (camera, player): the race view's camera (start camera, camera.c)
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
+    0x46ef80: 'preview_load',   # loads the vehicle screen's car (enhanced.c QUICK RACE SETUP keeps the setup, issue #4)
     0x47a070: 'setup_reset',    # the setup actions' first step (enhanced.c QUICK RACE SETUP, issue #4)
     0x41cb20: 'incar_mirrors',  # the in-car view's mirrors (widescreen.c, issue #14)
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu

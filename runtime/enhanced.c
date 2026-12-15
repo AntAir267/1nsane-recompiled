@@ -826,6 +826,54 @@ static int setup_reset_hook(CPU *c)
     return 0;
 }
 
+/* The vehicle screen's own SETUP (specmenu: FACTORY, OFF-ROAD, RACE, CUSTOM SETUP) sets the menus' setup
+   buffer, but leaving the vehicle screen loads its car again (0x46ef80), which puts the buffer back to
+   factory: a quick race never got the setup chosen there (issue #4) [verified: INSANE_PEEK, the type
+   2 -> 0 on BACK]. With QUICK RACE SETUP on, a reload of the same car keeps the buffer as it was. */
+#define SETUP_BUF       0x1bf396cu      /* the type, then the values, to 0x1bf39a4 */
+#define SETUP_LEN       0x38u
+#define SETUP_CAR       0x1bf3958u      /* the menus' car's name */
+static int preview_load_hook(CPU *c)
+{
+    uint8_t buf[SETUP_LEN];
+    char car[64];
+    for (uint32_t i = 0; i < SETUP_LEN; i++) buf[i] = R8(SETUP_BUF + i);
+    for (uint32_t i = 0; i < sizeof car; i++) car[i] = (char)R8(SETUP_CAR + i);
+    car[sizeof car - 1] = 0;
+    F_0046ef80_orig(c);
+    int same = 1;
+    for (uint32_t i = 0; i < sizeof car && same; i++) {
+        same = (char)R8(SETUP_CAR + i) == car[i];
+        if (!car[i]) break;
+    }
+    if (same && R32(SETUP_BUF) == 0 && (buf[0] | buf[1] | buf[2] | buf[3]))
+        for (uint32_t i = 0; i < SETUP_LEN; i++) W8(SETUP_BUF + i, buf[i]);
+    return 1;
+}
+
+/* INSANE_CARVIEW=<file> (tests; lamp placement, issue #2): the file's menu blocks (a "block menu
+   carviewmenu": the vehicle screen's car on a plain background, seen from set cameras) added to the
+   script, and SINGLE PLAYER going there instead */
+static char *car_view(char *in)
+{
+    const char *f = getenv("INSANE_CARVIEW");
+    FILE *fp = in && f && *f ? fopen(f, "rb") : NULL;
+    if (!fp)
+        return in;
+    char page[16384];
+    size_t n = fread(page, 1, sizeof page - 1, fp);
+    fclose(fp);
+    page[n] = 0;
+    Edit e[] = {{script_end(in), page}};
+    char *out = apply_edits(in, e, 1, "the car view");
+    if (!out)
+        return in;
+    free(in);
+    LOG(LOG_ALWAYS, "enhanced: the car view from %s", f);
+    return subst_block(out, "block menu mainmenu", "[ENTER: mainmenu:out singlemenu:run]",
+                       "[ENTER: mainmenu:out mainscr:out version:out hintsinmenu1:out menucimcsik1:out fomenucsik1:out hintcsik1:out carviewmenu:in carviewmenu:run]");
+}
+
 static char *quick_race_setup(char *in)
 {
     if (!in || current(S_QRSETUP) != 1)
@@ -870,7 +918,7 @@ static char *patch_menu(const char *in)
                                         {"pos -200 -70", "pos -200 -80"}};
     for (int k = 0; k < (int)(sizeof up / sizeof up[0]); k++)
         out = subst_block(out, "block menu videoopmenu", up[k][0], up[k][1]);
-    return quick_race_setup(merged_words(out));
+    return car_view(quick_race_setup(merged_words(out)));
 }
 
 /* The pause menu during a race, laid out as the main menu's (Ant, 2026-10-19: "the in-game options
@@ -1106,19 +1154,46 @@ METHOD(wheel_draw, 0)
     return r;
 }
 
+/* INSANE_CARVIEW (above): MO_VEHICLE (0x471d30, the menus' car) with its turntable held still. The car's
+   camera turns by its block's camera ori plus the spin 0x1b84c20 (0x471180) [verified: decompile]; at 0
+   each view's camera ori picks the side it sees. */
+#define MO_VEHICLE_SLOT 0x4c8c9cu
+#define MO_VEHICLE_FN   0x471d30u
+#define MENU_CAR_SPIN   0x1b84c20u
+METHOD(vehicle_still, 0)
+{
+    uint32_t args[4];
+    for (int k = 0; k < 4; k++)
+        args[k] = R32(c->esp + 4 + 4 * (uint32_t)k);
+    W32(MENU_CAR_SPIN, 0);
+    static char shown[64];               /* (the car's file name logged as it changes: which car each frame shows) */
+    char now[64];
+    for (uint32_t i = 0; i < sizeof now; i++) now[i] = (char)R8(SETUP_CAR + i);
+    now[sizeof now - 1] = 0;
+    if (strcmp(now, shown)) {
+        memcpy(shown, now, sizeof shown);
+        LOG(LOG_ALWAYS, "car view: %s", now);
+    }
+    return guest_callv(c, MO_VEHICLE_FN, 4, args);
+}
+
 void enhanced_init(void)
 {
     enabled = !deterministic || getenv("INSANE_ENHANCED");
     if (!enabled) return;
     if (R32(WHEEL_TO_2_FN) == 0x47cd50)
         W32(WHEEL_TO_2_FN, thunk_addr(wheel_to_multi, "MA_WHEEL_TO_2"));
+    if (getenv("INSANE_CARVIEW") && R32(MO_VEHICLE_SLOT) == MO_VEHICLE_FN)
+        W32(MO_VEHICLE_SLOT, thunk_addr(vehicle_still, "MO_VEHICLE (car view)"));
     if (R32(MO_WHEEL_SLOT) == MO_WHEEL_FN)
         W32(MO_WHEEL_SLOT, thunk_addr(wheel_draw, "MO_WHEEL"));
     hook_idf_open = hook_open;
     hook_menu_vars = hook_vars;
     hook_game_start = hook_game_start_fn;
-    if (current(S_QRSETUP) == 1)
+    if (current(S_QRSETUP) == 1) {
         hook_setup_reset = setup_reset_hook;
+        hook_preview_load = preview_load_hook;
+    }
     cheats_apply(NULL, 0);              /* unlocks and cheats from the start */
 }
 
