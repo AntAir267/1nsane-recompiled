@@ -55,6 +55,7 @@
 #include "funcs.h"
 #include "image.h"
 #include "mods.h"
+#include "headlights.h"
 
 #define VERTS_ROOM 2048u                /* 0x21f9ab8 (12 bytes each), 0xa1b1c0 (8 bytes each) */
 #define TRIS_ROOM  2048u                /* 0xa0ad68 (28 bytes each) */
@@ -456,6 +457,8 @@ static int in_attach;
 
 static int attach_hook(CPU *c)
 {
+    if (loading && !in_attach)
+        headlights_attach(c, ARG(0), ARG(1), ARG(2), loading_name);
     if (in_attach || !mods_active || !loading || stock_car(loading_name))
         return 0;
     uint32_t ph = ARG(0), pos = ARG(1), off = ARG(2), t[3] = {ARG(3), ARG(4), ARG(5)};

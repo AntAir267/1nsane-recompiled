@@ -1079,6 +1079,8 @@ static int hook_open(CPU *c)
     uint32_t a = R32(c->esp + 4);
     if (!a) return 0;
     const char *name = (const char *)gptr(a);
+    if (getenv("INSANE_OPEN_LOG"))           /* (tests: every file the game opens) */
+        LOG(LOG_ALWAYS, "open: %s", name);
     const char *base = strrchr(name, '\\');
     base = base ? base + 1 : name;
     for (int k = 0; k < (int)(sizeof scripts / sizeof scripts[0]); k++) {
@@ -1160,21 +1162,133 @@ METHOD(wheel_draw, 0)
 #define MO_VEHICLE_SLOT 0x4c8c9cu
 #define MO_VEHICLE_FN   0x471d30u
 #define MENU_CAR_SPIN   0x1b84c20u
+/* The menus' car camera pulled back for a big car (fan haul trucks, monster trucks), in every vehicle screen and
+   the car view: its distance and height (the block's pose, +0x320: +0x9c y, +0xa0 z, 16.16; 0x471180 reads it
+   from the block, the first argument) [verified: car view runs] scaled by how far the car's physics points reach
+   from it, over 150 units (a usual car reaches about that far; those keep the page's camera). Only for the draw:
+   the page's own values go back after it (the vehicle screen's states move its camera from the value there: kept
+   scaled, it ran away and the car left the picture). */
+static uint32_t fit_pose;
+static uint32_t fit_saved[2];
+
+static void vehicle_fit(const uint32_t *args)
+{
+    fit_pose = 0;
+    uint32_t car = R32(PREVIEW_CAR), ph = car ? R32(car + 0x98) : 0;
+    uint32_t pose = args[2] == 1 && args[0] >= 0x10000u && args[0] < 0x80000000u ? R32(args[0] + 0x320) : 0;
+    if (!ph || pose < 0x10000u || pose >= 0x80000000u || getenv("INSANE_NO_FIT"))
+        return;
+    uint32_t np = R32(ph + 0xc), pts = R32(ph + 0x1c);
+    float r = 0;
+    for (uint32_t i = 0; pts && i < np && i < 256; i++) {
+        float d2 = 0;
+        for (uint32_t k = 0; k < 3; k++) {
+            float d = (float)(int32_t)(R32(pts + 0x38 * i + 4 * k) - R32(car + 0x30 + 4 * k)) / 65536.0f;
+            d2 += d * d;
+        }
+        if (d2 > r * r) r = sqrtf(d2);
+    }
+    if (r <= 150.0f)
+        return;
+    float k = r / 150.0f;
+    static float logged;
+    if (k != logged) {
+        logged = k;
+        LOG(LOG_ALWAYS, "menu car: reaches %.0f, camera y %d z %d scaled by %.2f", r, (int32_t)R32(pose + 0x9c) >> 16,
+            (int32_t)R32(pose + 0xa0) >> 16, k);
+    }
+    fit_pose = pose;
+    for (uint32_t a = 0; a < 2; a++) {
+        fit_saved[a] = R32(pose + 0x9c + 4 * a);
+        W32(pose + 0x9c + 4 * a, (uint32_t)(int32_t)((float)(int32_t)fit_saved[a] * k));
+    }
+}
+
+static void vehicle_unfit(void)
+{
+    if (fit_pose)
+        for (uint32_t a = 0; a < 2; a++)
+            W32(fit_pose + 0x9c + 4 * a, fit_saved[a]);
+    fit_pose = 0;
+}
+
+METHOD(vehicle_fitted, 0)
+{
+    uint32_t args[4];
+    for (int k = 0; k < 4; k++)
+        args[k] = R32(c->esp + 4 + 4 * (uint32_t)k);
+    vehicle_fit(args);
+    uint32_t ret = guest_callv(c, MO_VEHICLE_FN, 4, args);
+    vehicle_unfit();
+    return ret;
+}
+
 METHOD(vehicle_still, 0)
 {
     uint32_t args[4];
     for (int k = 0; k < 4; k++)
         args[k] = R32(c->esp + 4 + 4 * (uint32_t)k);
     W32(MENU_CAR_SPIN, 0);
+    /* INSANE_CARVIEW_LIST=<file>: one car file name a line, each shown in turn from frame 1100 for
+       INSANE_CARVIEW_EVERY frames (default 90): put in the menus' car and loaded as the vehicle screen
+       does (0x46ef80), whatever its class */
+    static char **list;
+    static int nlist = -1, at = -1;
+    if (nlist < 0) {
+        nlist = 0;
+        const char *lf = getenv("INSANE_CARVIEW_LIST");
+        FILE *fp = lf ? fopen(lf, "r") : NULL;
+        char line[128];
+        while (fp && fgets(line, sizeof line, fp)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (!*line) continue;
+            list = realloc(list, sizeof *list * (size_t)(nlist + 1));
+            list[nlist++] = strdup(line);
+        }
+        if (fp) fclose(fp);
+    }
+    if (nlist > 0 && game_frames >= 1100) {
+        const char *ev = getenv("INSANE_CARVIEW_EVERY");
+        long every = ev && atol(ev) > 0 ? atol(ev) : 90;
+        int want = (int)((game_frames - 1100) / (unsigned long)every);
+        if (want != at && want < nlist) {
+            at = want;
+            for (size_t i = 0; i < 19; i++)       /* (the name's room: 20 bytes, the setup after it) */
+                W8(SETUP_CAR + i, (uint8_t)(i < strlen(list[at]) ? list[at][i] : 0));
+            W8(SETUP_CAR + 19, 0);
+            guest_call(c, PREVIEW_LOAD, 0);
+        }
+    }
+    vehicle_fit(args);
     static char shown[64];               /* (the car's file name logged as it changes: which car each frame shows) */
     char now[64];
     for (uint32_t i = 0; i < sizeof now; i++) now[i] = (char)R8(SETUP_CAR + i);
     now[sizeof now - 1] = 0;
+    static unsigned long since;
+    static int described;
     if (strcmp(now, shown)) {
         memcpy(shown, now, sizeof shown);
         LOG(LOG_ALWAYS, "car view: %s", now);
+        since = game_frames;
+        described = 0;
     }
-    return guest_callv(c, MO_VEHICLE_FN, 4, args);
+    /* INSANE_CARVIEW_DATA=<dir>: each car's body and lamp lines (headlights.c) into <dir>/<car>.json, 30 frames
+       after it shows */
+    const char *dd = getenv("INSANE_CARVIEW_DATA");
+    if (dd && !described && *now && game_frames >= since + 30 && R32(PREVIEW_CAR)) {
+        char path[1300];
+        snprintf(path, sizeof path, "%s/%s.json", dd, now);
+        FILE *f = fopen(path, "w");
+        described = 1;
+        if (f) {
+            if (!headlights_describe(R32(PREVIEW_CAR), f))
+                fprintf(f, "{\"nobody\": true}\n");
+            fclose(f);
+        }
+    }
+    uint32_t ret = guest_callv(c, MO_VEHICLE_FN, 4, args);
+    vehicle_unfit();
+    return ret;
 }
 
 void enhanced_init(void)
@@ -1183,8 +1297,9 @@ void enhanced_init(void)
     if (!enabled) return;
     if (R32(WHEEL_TO_2_FN) == 0x47cd50)
         W32(WHEEL_TO_2_FN, thunk_addr(wheel_to_multi, "MA_WHEEL_TO_2"));
-    if (getenv("INSANE_CARVIEW") && R32(MO_VEHICLE_SLOT) == MO_VEHICLE_FN)
-        W32(MO_VEHICLE_SLOT, thunk_addr(vehicle_still, "MO_VEHICLE (car view)"));
+    if (R32(MO_VEHICLE_SLOT) == MO_VEHICLE_FN)
+        W32(MO_VEHICLE_SLOT, getenv("INSANE_CARVIEW") ? thunk_addr(vehicle_still, "MO_VEHICLE (car view)")
+                                                      : thunk_addr(vehicle_fitted, "MO_VEHICLE (big cars fitted)"));
     if (R32(MO_WHEEL_SLOT) == MO_WHEEL_FN)
         W32(MO_WHEEL_SLOT, thunk_addr(wheel_draw, "MO_WHEEL"));
     hook_idf_open = hook_open;

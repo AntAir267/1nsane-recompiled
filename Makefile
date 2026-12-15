@@ -168,6 +168,13 @@ endif
 gen/car_classes_txt.h: assets/car_classes.txt gen/funcs.h
 	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char car_classes_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
 build/obj/rt_classes.o: gen/car_classes_txt.h
+# The lamp table (HEADLIGHTS: each car's headlights; assets/lamps.txt, made by tools/dev/lamp_table.py)
+gen/lamps_txt.h: assets/lamps.txt gen/funcs.h
+	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char lamps_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
+# and its tail lamps (assets/taillights.txt, made by tools/dev/tail_table.py)
+gen/taillights_txt.h: assets/taillights.txt gen/funcs.h
+	$(PY) -c "import sys; d = open(sys.argv[1], 'rb').read(); sys.stdout.buffer.write(b'static const char taillights_txt[] = {%s,0};\n' % ','.join(map(str, d)).encode())" $< > $@
+build/obj/rt_headlights.o: gen/lamps_txt.h gen/taillights_txt.h
 
 build/1nsane$(EXE): $(RT_OBJ) $(AS_OBJ) $(GEN_OBJ) $(EXTRA_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS)
