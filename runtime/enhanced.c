@@ -123,14 +123,16 @@ static Setting settings[] = {
     /* headlights (headlights.c): the cars' beams on night maps, lighting what is ahead per pixel, with shadows */
     {"MV_ENH_HEADLIGHTS", "headlights", {"off", "on", "volumetric"}, {"OFF", "ON", "VOLUMETRIC"}},
     {"MV_ENH_FONT", "font", {"original", "1nsanefont", "mirabel"}, {"ORIGINAL", "1NSANEFONT", "MIRABEL"}},  /* font.c */
+    /* a SETUP line in QUICK RACE (classes.c: the championship's FACTORY / OFF-ROAD / RACE there too; issue #4) */
+    {"MV_ENH_QRSETUP", "quick_race_setup", {"off", "on"}, {"OFF", "ON"}},
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
 };
-static uint32_t texts[40];              /* program-memory buffers for the shown text */
+static uint32_t texts[48];              /* program-memory buffers for the shown text */
 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_INFO2, NSETTINGS };
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_INFO2, NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
 /* What each code sets (the handler at 0x475c01 compares the typed text with codes.cfg's list
@@ -378,7 +380,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -390,7 +392,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_27, next_27, prev_27}, {get_28, next_28, prev_28}, {get_29, next_29, prev_29}, {get_30, next_30, prev_30},
     {get_31, next_31, prev_31}, {get_32, next_32, prev_32}, {get_33, next_33, prev_33}, {get_34, next_34, prev_34},
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
-    {get_38, next_38, prev_38}};
+    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -562,11 +564,12 @@ static const char page[] =
     "\tmp \"CAR CLASSES *\" /select MV_ENH_CLASSES\n"
     "\tmp \"LANGUAGE *\" /select MV_ENH_LANGUAGE\n"
     "\tmp \"MAX OPPONENTS\" /select MV_ENH_OPPONENTS\n"
+    "\tmp \"QUICK RACE SETUP *\" /select MV_ENH_QRSETUP\n"
     "\tmp \"CHEATS\" [ENTER: enhancedmenu:out enhcheatsmenu:in enhcheatsmenu:run]\n"
     "\tmp \"BACK\" [ENTER: MA_BACK]\n"
     "\tblock state in\n\t\t{\n\t\tpos 100 -76\n\t\t}\n"
     "\tblock state out\n\t\t{\n\t\tpos 150 -76\n\t\t}\n"
-    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 138\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 150\n"
     "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -83\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -83\n\t\t\t}\n\t}\n"
@@ -577,14 +580,14 @@ static const char page[] =
     "\tblock text setting\n\t{\n\t\t\tpos -83 -76\n\t\t\tfont text 4\n"
     "\t\t\ttext \"$MV_ENH_RUMBLE\"\n\t\t\ttext \"$MV_ENH_PROMPTS\"\n\t\t\ttext \"$MV_ENH_HINTS\"\n"
     "\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
-    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n"
+    "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n\t\t\ttext \"$MV_ENH_QRSETUP\"\n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n\t}\n"
     /* the note left of CHEATS and BACK (the settings' column is empty there) */
-    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 32\n\t\t\tfont text 11\n"
+    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 44\n\t\t\tfont text 11\n"
     "\t\t\ttext \"* the next time the game starts\"\n"
-    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n"
-    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 32\n\t\t\t}\n\t}\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n\t}\n"
     "}\n\n"
     /* MORE VIDEO OPTIONS (from VIDEO OPTIONS): the screen, and what the 3D world looks like past the
        game's own lines */
@@ -786,6 +789,62 @@ static char *merged_words(char *s)
     return subst(s, "mp \"ENV. MAPPING\" /select MV_VID_ENVMAP", "mp \"REFLECTIONS\" /select MV_VID_ENVMAP", 0, -1);
 }
 
+/* QUICK RACE SETUP (issue #4): the game offers its car setups (FACTORY, OFF-ROAD, RACE: its own
+   actions, 0x47a0e0 / 0x47a180 / 0x47a100) only on the championship's screen (champselspecmenu), and a
+   quick race is the factory setup. Every race's player takes the setup in the menus' setup buffer
+   (0x1bf396c the type, 0 factory: 0x4767f0 copies it to the participant, 0x452200 puts it on the car)
+   [verified: decompile]; picking a car resets it to factory (0x46ef80). ON: QUICK RACE gets a SETUP
+   line (after VEHICLE) to a page of the three, and shows the setup in its column. CUSTOM (the
+   championship's own screens) is left out. At the next start (the menu script is read once). */
+static const char qr_page[] =
+    "\n;;;;;;;;;; 1NSANE native: QUICK RACE's SETUP\n"
+    "block menu qrselspecmenu\n{\n"
+    "\tpos 5 -30\n\ttab 70\n"
+    "\tmp \"FACTORY\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_FACTORY MA_BACK]\n"
+    "\tmp \"OFF-ROAD\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_OFFROAD MA_BACK]\n"
+    "\tmp \"RACE\" [ENTER: MA_RESETVEHICLESPECIFICATIONS_RACE MA_BACK]\n"
+    "\tmp \"BACK\" [ENTER: MA_BACK]\n"
+    "\tblock state in\n\t\t{\n\t\tpos 100 -30\n\t\t}\n"
+    "\tblock state out\n\t\t{\n\t\tpos 200 -30\n\t\t}\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -37\n\t\t\tpri -10\n\t\t\tsize 200 62\n"
+    "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -37\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos 200 -37\n\t\t\t}\n\t}\n"
+    "}\n\n";
+
+/* 0x47a070 (each setup action's first step) reads the car the vehicle screen shows (0x1c45518);
+   from QUICK RACE before VEHICLE was opened there is none yet: it is loaded as the vehicle screen does
+   (0x46ef80: the menus' car, its setup factory), then the action goes on */
+#define PREVIEW_CAR     0x1c45518u
+#define PREVIEW_LOAD    0x46ef80u
+static int setup_reset_hook(CPU *c)
+{
+    if (!R32(PREVIEW_CAR))
+        guest_call(c, PREVIEW_LOAD, 0);
+    if (!R32(PREVIEW_CAR))
+        LOG(LOG_ALWAYS, "enhanced: QUICK RACE SETUP: the car would not load");
+    return 0;
+}
+
+static char *quick_race_setup(char *in)
+{
+    if (!in || current(S_QRSETUP) != 1)
+        return in;
+    Edit e[] = {
+        {next_line(find_in_block(in, "block menu quickracemenu", "mp \"VEHICLE\"")),
+         "\tmp \"SETUP\" [ENTER: quickracemenu:out qrselspecmenu:in qrselspecmenu:run]\r\n"},
+        {next_line(find_in_block(in, "block menu quickracemenu", "text \"$MV_MYVEHICLENAME\"")),
+         "\t\t\ttext \"$MV_SETUPTYPE:carsetup\"\r\n"},
+        {script_end(in), qr_page},
+    };
+    char *out = apply_edits(in, e, 3, "QUICK RACE");
+    if (!out)
+        return in;
+    free(in);
+    /* (its panel a line taller) */
+    return subst_block(out, "block menu quickracemenu", "size 200 125", "size 200 137");
+}
+
 static char *patch_menu(const char *in)
 {
     const char *vis_mode = find_in_block(in, "block menu videoopmenu", "/select MV_VID_VISIBILITYRANGE");
@@ -811,7 +870,7 @@ static char *patch_menu(const char *in)
                                         {"pos -200 -70", "pos -200 -80"}};
     for (int k = 0; k < (int)(sizeof up / sizeof up[0]); k++)
         out = subst_block(out, "block menu videoopmenu", up[k][0], up[k][1]);
-    return merged_words(out);
+    return quick_race_setup(merged_words(out));
 }
 
 /* The pause menu during a race, laid out as the main menu's (Ant, 2026-10-19: "the in-game options
@@ -1058,6 +1117,8 @@ void enhanced_init(void)
     hook_idf_open = hook_open;
     hook_menu_vars = hook_vars;
     hook_game_start = hook_game_start_fn;
+    if (current(S_QRSETUP) == 1)
+        hook_setup_reset = setup_reset_hook;
     cheats_apply(NULL, 0);              /* unlocks and cheats from the start */
 }
 
