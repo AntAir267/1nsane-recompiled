@@ -590,7 +590,52 @@ int headlights_beams(VkBeam *out, int max, float *sum_cap, float *air, float *ti
         uint32_t ph = car_ph(p, &obj);
         if (!ph || !lit(ph))
             continue;
-        const float *at = nose(obj, ph, (int)p);
+        const float *nat = nose(obj, ph, (int)p);
+        /* broken lamps (issue #23: beams kept shining off broken headlights): a [lights] line's part,
+           damaged past its strength, gets its bit in +0x860 and, if a front one, dims the car's light
+           sources by one lamp's share; they go dark only with every lamp broken [verified: decompile 0x4a21a0]
+           Here: each side's front lamps lit at night (+0x864 & +0x868) that
+           still work; a side with none left loses its flare and the beam moves to the other's lamp; the
+           light dimmed by the share broken; none left, no beam. */
+        float at[4] = {nat[0], nat[1], nat[2], nat[3]}, share = 1.0f;
+        {
+            /* (tests: INSANE_HL_BREAK=frame,right|left|all breaks the player's front lamps on that side then,
+               as the game's damage does: their +0x860 bits) */
+            static const char *tb = (const char *)1;
+            if (tb == (const char *)1)
+                tb = getenv("INSANE_HL_BREAK");
+            if (tb && p == 0 && game_frames >= strtoul(tb, NULL, 10)) {
+                const char *w = strchr(tb, ',');
+                w = w ? w + 1 : "all";
+                for (uint32_t i = 0; i < R32(ph + PH_LAMP_N) && i < 32; i++) {
+                    uint32_t rec = R32(ph + PH_LAMP_REC + 4 * i);
+                    if (!rec || !(R32(ph + 0x864) >> i & 1))
+                        continue;
+                    int right = (float)(int32_t)R32(rec + 8) / 65536.0f >= nat[0];
+                    if (!strcmp(w, "all") || (!strcmp(w, "right")) == right)
+                        W32(ph + 0x860, R32(ph + 0x860) | 1u << i);
+                }
+            }
+            uint32_t fr = R32(ph + 0x864) & R32(ph + 0x868), brk = R32(ph + 0x860), nl = R32(ph + PH_LAMP_N);
+            int tot[2] = {0, 0}, ok[2] = {0, 0};
+            for (uint32_t i = 0; i < nl && i < 32; i++) {
+                uint32_t rec = R32(ph + PH_LAMP_REC + 4 * i);
+                if (!(fr >> i & 1) || !rec)
+                    continue;
+                int side = (float)(int32_t)R32(rec + 8) / 65536.0f >= nat[0] ? 0 : 1;     /* (0: its +x side) */
+                tot[side]++;
+                ok[side] += !(brk >> i & 1);
+            }
+            if (tot[0] + tot[1]) {
+                if (!ok[0] && !ok[1])
+                    continue;
+                share = (float)(ok[0] + ok[1]) / (float)(tot[0] + tot[1]);
+                if (tot[0] && tot[1] && (!ok[0] || !ok[1])) {
+                    at[0] += ok[0] ? nat[3] : -nat[3];
+                    at[3] = 0;
+                }
+            }
+        }
         float rot[3][3];
         for (int r = 0; r < 3; r++)
             for (int k = 0; k < 3; k++)
@@ -621,7 +666,7 @@ int headlights_beams(VkBeam *out, int max, float *sum_cap, float *air, float *ti
         q->b.spread[0] = spread_x;
         q->b.spread[1] = spread_y;
         for (int k = 0; k < 3; k++)
-            q->b.color[k] = color[k] * strength * fade;
+            q->b.color[k] = color[k] * strength * fade * share;
         q->b.half = half;
         q->b.lamp_dx = at[3];
         q->b.fade = fade;

@@ -20,6 +20,8 @@ void headlights_init(void);
 void fancars_init(void);
 void smoke_init(void);
 void taa_init(void);
+void hudwatch_init(void);
+void hudfade_init(void);
 void opponents_init(void);
 void enhanced_init(void);
 void opponents_menus_init(void);
@@ -65,6 +67,8 @@ void game_init(void)
     classes_menus_init();               /* CAR CLASSES REORGANIZED: after opponents.c's, before the prompts' */
     prompts_init();                     /* after the Enhanced options: adds to their file and menu hooks */
     camera_init();                      /* Enhanced START CAMERA */
+    hudfade_init();                     /* the checkpoint panel's flash at hud_fps */
+    hudwatch_init();                    /* (a diagnostic, INSANE_HUD_WATCH=1): last, around the HUD hooks */
 }
 
 /* options.txt: the comment written above each of 1NSANE's keys the first time it is saved (the
@@ -86,6 +90,11 @@ const char *port_option_help(const char *key)
                        "tracing) or volumetric (the beams seen in the air too, and in smoke and dust)"},
         {"font", "font: original (the game's picture of its letters, stretched), 1nsanefont (drawn sharp from 1nsaneFont, made "
                  "to match the game's letters) or mirabel (drawn sharp from Mirabel Gothish, which 1nsaneFont is made from)"},
+        {"camera_orbit", "camera_orbit: off (as the original: the view turns where the camera stands) or on (the chase cameras, F5 and F6, swing round the car with the head turn and rise, the car kept in the middle; F5 and F7 turn all the way round with the head turn, back behind the car a second after it is let go)"},
+        {"camera_deadzone", "camera_deadzone: 15 (percent of the right stick's travel the chase and external cameras leave out of the head turn and rise, against a drifting stick; on top of controller_deadzone)"},
+        {"hud_fps", "hud_fps: 30 (how many times a second the race HUD's checkpoint panel flash steps, at its 60 fps pace whatever the frame rate; 0: once a drawn frame, as the original)"},
+        {"hud_flag_flash", "hud_flag_flash: off (the checkpoint panel flashes when the arrow gets a new target, not all the time while it points at something that moves, such as the flag carrier; on: as the original)"},
+        {"menu_fps", "menu_fps: 60 (the frame rate the menus are held to outside a race, so they run at their own pace on a fast screen; 0 leaves it to frame_limit)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))
