@@ -99,6 +99,7 @@ HOOKS = {
     0x4759b0: 'menu_draw',      # draws a menu's objects
     0x480710: 'arrow_target',   # (called once, by the checkpoint arrow just before it checks if its target moved; esi: the target's position)
     0x44d340: 'hud_fade',       # (colour, target, step): the checkpoint panel's flash fading back (hudfade.c)
+    0x4476c0: 'car_tex_load',   # (flags, name, damaged one's name, levels, cache key, 0) -> a car's paint texture (fancars.c)
     0x4487b0: 'tex_load',       # (flags, name, levels, cache key) -> texture; flag 2: true colour (texcolour.c)
     0x417700: 'damage_paint',   # the DirectDraw renderer's texture op 3: damage colours at 256-space texels (damagetex.c)
     0x417390: 'damage_copy',    # its op 4: the damage layer's texels copied at 256-space texels (damagetex.c)

@@ -296,8 +296,26 @@ int headlights_describe(uint32_t obj, FILE *f)
     return 1;
 }
 
-/* a car's nose: where its lamp sits in its own frame, game units (worked out once a physics record) */
-static struct { uint32_t ph, npts; char name[20]; float at[4]; } noses[16];   /* at[3]: its lamps either side of it */
+/* a car's nose: where its lamp sits in its own frame, game units (worked out once a physics record; again when
+   its lamps move, below). sig: its lamp records' coordinates summed when it was worked out (issue #2, night maps:
+   the lamps are lit from the race's first frame, while the records still glide from where the .vht puts them to
+   their place on the car (0x49ca10, a quarter of the way a step) [verified: mbuggy's at y 36 then 22]; kept from
+   then, a car's lamps sat high all race. A day race works them out when the lights are switched on, settled.
+   Now worked out again while the records move from one frame to the next, and kept once they hold still (fixed);
+   not after that, as damage and suspension move them a little all race) */
+static struct { uint32_t ph, npts; char name[20]; float at[4], sig; int fixed; } noses[16];   /* at[3]: its lamps either side of it */
+
+static float lamp_sig(uint32_t ph)
+{
+    uint32_t n = R32(ph + PH_LAMP_N);
+    float sum = 0;
+    for (uint32_t i = 0; i < n && i < 32; i++) {
+        uint32_t s = R32(ph + PH_LAMP_REC + 4 * i);
+        for (uint32_t k = 0; s && k < 3; k++)
+            sum += (float)(int32_t)R32(s + 8 + 4 * k) / 65536.0f;
+    }
+    return sum;
+}
 
 /* The lamp table (issue #2): each car's headlights by its file name, checked by hand against the car as the
    game draws it (tools/dev/carview.sh, lamp_sheets.py; reviewed by GPT-6.3 Astra, checked by Claude):
@@ -446,16 +464,27 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
         name[i] = (char)R8(PLAYER_BLOCKS - 0xb8u + 0x60u + 0x4d8u * (uint32_t)car + i);
     name[sizeof name - 1] = 0;
     int slot = -1;
+    float sig = lamp_sig(ph);
     for (int i = 0; i < 16; i++)
-        if (noses[i].ph == ph && noses[i].npts == n && !strcmp(noses[i].name, name))
-            return noses[i].at;
+        if (noses[i].ph == ph && noses[i].npts == n && !strcmp(noses[i].name, name)) {
+            if (noses[i].fixed)
+                return noses[i].at;
+            if (fabsf(sig - noses[i].sig) < 0.5f) {
+                noses[i].fixed = 1;     /* (settled: kept from now on, as a day race's are) */
+                return noses[i].at;
+            }
+            slot = i;                   /* (its lamps still gliding into place: worked out again) */
+            break;
+        }
     for (int i = 0; i < 16 && slot < 0; i++)
         if (noses[i].ph == ph || !noses[i].ph)
             slot = i;
+    noses[slot < 0 ? car & 15 : slot].sig = sig;
     if (slot < 0)
         slot = car & 15;
     memcpy(noses[slot].name, name, sizeof name);
     const float *t = table_find(name);
+    noses[slot].fixed = t != NULL;     /* (the table's place doesn't move with the records) */
     if (t) {
         noses[slot].ph = ph;
         noses[slot].npts = n;

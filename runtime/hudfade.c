@@ -8,8 +8,9 @@
    updated N times a second. hud_fps = 0: one step a drawn frame, as the original.
 
    The menus run one step a drawn frame too (their animations and the highlight's pace), their
-   state in memory the game allocates; outside a race the frame rate is held to menu_fps (60;
-   0 leaves it to frame_limit). In a race: 0x1c54d04 is the game's race mode, 0x1554548 the network
+   state in memory the game allocates; with menu_fps = N the frame rate outside a race is held to N
+   (off by default: 0.2.9 held it to 60, which on a 240 Hz screen made the menus a quarter as fast and as
+   smooth as before, issue #27). In a race: 0x1c54d04 is the game's race mode, 0x1554548 the network
    race's own flag. */
 #include <stdint.h>
 #include <stdlib.h>
@@ -27,7 +28,7 @@ static void read_options(void)
     hud_fps = atoi(option_str("hud_fps", "30"));
     if (hud_fps > 0 && hud_fps < 10)
         hud_fps = 10;
-    menu_fps = atoi(option_str("menu_fps", "60"));
+    menu_fps = atoi(option_str("menu_fps", "0"));
 }
 
 /* INSANE_HUD_FADE_LOG=1: once a second, the panel fade's calls, the steps let through and their

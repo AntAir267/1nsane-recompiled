@@ -342,6 +342,71 @@ static int vehicle_load_hook(CPU *c)
     return 1;
 }
 
+/* ------------------------------------------------------------------ paint jobs without their picture */
+/* As a car loads (0x494240), its .vht's "texture", "ctexture" and "crashtex" lines are listed (100
+   bytes each; room for 10 textures), the chosen paint job's become paths at CAR_TEX, CAR_CTEX and
+   0x221d0f8, and 0x4476c0 loads the first with the damaged one, 0x4487b0 the chrome one. 17 of the
+   fan pack's cars list paint jobs whose pictures their downloads don't have (a .vht copied from
+   another car): the car then has no paint texture and parts of it are gone or plain white (issue
+   #28: Anakin's Podracer has the first of its six; the AI's cars take any paint job, so it was
+   whole in one race and not in the next [verified: each of the six in turn]).
+   Here such a car wears its first paint job whose picture is there (and that one's chrome picture
+   when its own is missing). With none there it stays as it was. */
+#define CAR_TEX         0x21f795cu
+#define CAR_CTEX        0x21fff08u
+#define TEX_NAMES       0x21f96bcu
+#define CTEX_NAMES      0x21ffb20u
+#define TEX_NAME        100u
+#define TEX_NAMES_MAX   10u
+
+static int game_file(CPU *c, uint32_t path)
+{
+    uint32_t f = guest_call(c, 0x44c110, 2, path, 0);
+    if (f)
+        guest_call(c, 0x44c290, 1, f);
+    return f != 0;
+}
+
+/* the path at `at` becomes the loading car's file `name`; 0 (and the path as it was) if not there */
+static int path_try(CPU *c, uint32_t at, uint32_t name)
+{
+    char was[128], now[128], file[TEX_NAME];
+    for (uint32_t i = 0; i < sizeof was; i++)
+        was[i] = (char)R8(at + i);
+    for (uint32_t i = 0; i < sizeof file; i++)
+        file[i] = (char)R8(name + i);
+    file[sizeof file - 1] = 0;
+    if (!file[0] || snprintf(now, sizeof now, "data\\vehicles\\%s\\%s", loading_name, file) >= (int)TEX_NAME)
+        return 0;
+    for (uint32_t i = 0; i <= strlen(now); i++)
+        W8(at + i, (uint8_t)now[i]);
+    if (game_file(c, at))
+        return 1;
+    for (uint32_t i = 0; i < sizeof was; i++)
+        W8(at + i, (uint8_t)was[i]);
+    return 0;
+}
+
+static int car_tex_hook(CPU *c)
+{
+    if (!loading || !mods_active || ARG(1) != CAR_TEX || !R8(CAR_TEX) || stock_car(loading_name) ||
+        game_file(c, CAR_TEX))
+        return 0;
+    char want[TEX_NAME];
+    for (uint32_t i = 0; i < sizeof want; i++)
+        want[i] = (char)R8(CAR_TEX + i);
+    want[sizeof want - 1] = 0;
+    for (uint32_t k = 0; k < TEX_NAMES_MAX; k++)
+        if (path_try(c, CAR_TEX, TEX_NAMES + TEX_NAME * k)) {
+            if (R8(CAR_CTEX) && !game_file(c, CAR_CTEX))
+                path_try(c, CAR_CTEX, CTEX_NAMES + TEX_NAME * k);
+            logmsg(LOG_ALWAYS, "fancars: %s: its paint job's picture %s is missing: it wears paint job %u's",
+                   loading_name, want, k + 1);
+            return 0;
+        }
+    return 0;
+}
+
 /* ------------------------------------------------------------------ the countdown's hold */
 /* 0x49f9b0(object, controls, participant): a car's controls for the next physics steps: steer,
    throttle, brake and handbrake (+0x1b14, +0x1b18, +0x1b1c; 0-127). During the countdown (race
@@ -717,6 +782,7 @@ void fancars_init(void)
     hook_mesh_skin_points = mesh_skin_points_hook;
     hook_vhx_load = vhx_load_hook;
     hook_vehicle_load = vehicle_load_hook;
+    hook_car_tex_load = car_tex_hook;
     hook_vehicle_place = vehicle_place_hook;
     hook_attach_offset = attach_hook;
     hook_vehicle_controls = vehicle_controls_hook;

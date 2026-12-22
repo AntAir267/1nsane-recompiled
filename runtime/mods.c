@@ -651,7 +651,9 @@ static void lists_init(int cars, int maps)
     /* each list: the .cfg lines and the folder listing, both up to the limit */
     uint32_t lc = cars > 200 ? (uint32_t)cars : 200, lm = maps > 200 ? (uint32_t)maps : 200;
     table_move("cars", 2 * lc, lc);
-    table_move("maps", 2 * lm, lm);
+    /* (as long as the cars' too: start-up marks each championship's bonus car, by its car number, in the map list
+       (0x47f107, 0x47f1cb: +0x54, a slip of the game's), past its end with 400 cars and few maps: a crash) */
+    table_move("maps", 2 * (lm > lc ? lm : lc), lm);
     table_move("class_lists", CLASSES_ROOM * CLASS_SLOTS + 2 * lc, 1);
     table_move("net_cars", 2 * lc > 3200 ? 2 * lc : 3200, 3200);
     stack_room = ((lc > lm ? lc : lm) - 200) * 64;

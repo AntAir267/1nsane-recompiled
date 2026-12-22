@@ -94,7 +94,7 @@ const char *port_option_help(const char *key)
         {"camera_deadzone", "camera_deadzone: 15 (percent of the right stick's travel the chase and external cameras leave out of the head turn and rise, against a drifting stick; on top of controller_deadzone)"},
         {"hud_fps", "hud_fps: 30 (how many times a second the race HUD's checkpoint panel flash steps, at its 60 fps pace whatever the frame rate; 0: once a drawn frame, as the original)"},
         {"hud_flag_flash", "hud_flag_flash: off (the checkpoint panel flashes when the arrow gets a new target, not all the time while it points at something that moves, such as the flag carrier; on: as the original)"},
-        {"menu_fps", "menu_fps: 60 (the frame rate the menus are held to outside a race, so they run at their own pace on a fast screen; 0 leaves it to frame_limit)"},
+        {"menu_fps", "menu_fps: 0 (off: the menus follow frame_limit) or a frame rate, e.g. 60, to hold the menus to outside a race (their animations take a step a frame: slower on a fast screen, as in 2000)"},
         {NULL, NULL}};
     for (int h = 0; help[h][0]; h++)
         if (!strcasecmp(help[h][0], key))

@@ -8,7 +8,7 @@ rm -rf "$out" "$out.user" "$out.data"; mkdir -p "$out" "$out.user"
 cp ~/.local/share/1nsane-native/registry.txt "$out.user/"
 { grep -v -e '^widescreen' -e '^cheat_cars' -e '^mods' ~/.local/share/1nsane-native/options.txt
   echo "widescreen = off"; echo "cheat_cars = on"; if [ -n "${FAN:-}" ]; then echo "mods = on"; else echo "mods = off"; fi; } > "$out.user/options.txt"
-[ -n "${FAN:-}" ] && printf 'cars %s\n' ~/.local/share/1nsane-native/modcache/Vehicles > "$out.user/mods.txt"
+[ -n "${FAN:-}" ] && printf 'cars %s\n' "${FANDIR:-$HOME/.local/share/1nsane-native/modcache/Vehicles}" > "$out.user/mods.txt"
 # TAILS=file: a taillights.txt for the user folder (headlights.c "The tail lamps"; tested with HEADLIGHTS on)
 [ -n "${TAILS:-}" ] && { cp "$TAILS" "$out.user/taillights.txt"; sed -i "/^headlights/d" "$out.user/options.txt"; echo "headlights = on" >> "$out.user/options.txt"; }
 # CARS=file (one car file name a line): those cars in turn, whatever their class (INSANE_CARVIEW_LIST);

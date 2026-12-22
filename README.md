@@ -33,7 +33,7 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   (`camera_deadzone`, percent, default 15, for a drifting stick)
 - On fast screens the race HUD's checkpoint panel flashes at its 60 fps pace (`hud_fps`, 30 steps a
   second), no longer non-stop while the arrow points at the flag carrier (`hud_flag_flash = on` for
-  the original), and the menus are held to `menu_fps` (60) outside a race; 0 for either gives the
+  the original), and `menu_fps` (off) can hold the menus to a frame rate such as 60 outside a race; 0 for either gives the
   original's one step a drawn frame (from LIMONADE3's fork)
 - Fan cars and maps loaded straight from their downloads (FAN CARS & MAPS), with fixes for the
   common problems in them
