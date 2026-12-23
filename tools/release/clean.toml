@@ -1,0 +1,28 @@
+# The Linux download on a clean Ubuntu, by AntTools' release/clean_test.py (tools/release/clean_check.py runs it): setup on
+# 20.04 (our glibc floor, no compiler, no network), then the smoke, a second start, and a start with 20.04's Vulkan
+# loader (1.2) before 24.04's driver (1.3): what stopped 0.2.10 and earlier.
+glibc = "2.31"
+smoke_image = "24.04"
+game_files = "~/.local/share/1nsane-native/game"
+user_env = "INSANE_USER"
+env_prefix = "INSANE_"
+setup = ["--setup-from", "{game}", "--no-launch"]
+built = "bin/1nsane"
+setup_minutes = 30
+[smoke]
+cmd = ["tools/smoke.sh"]
+env = { SMOKE_BIN = "{bin}", GAME = "{user}/game" }
+minutes = 15
+[relaunch]
+args = ["--test", "--frames", "120", "--user", "{user}/relaunch"]
+env = { INSANE_GPU_OFFSCREEN = "1" }
+minutes = 5
+[game_old_loader]
+# (clean_check.py's own step, not AntTools' old_loader: our launcher starts the game and leaves, which ends a container
+#  and the game with it, so a start through the AppImage shows nothing. The built game is started itself.)
+args = ["--game", "{user}/game", "--test", "--frames", "120", "--user", "{user}/old-loader", "--logfile", "{user}/old-loader/run.log"]
+env = { INSANE_ENHANCED = "1", INSANE_GPU_OFFSCREEN = "1" }
+log = "{user}/old-loader/run.log"
+expect = 'Vulkan: .+\(offscreen\), depth format'
+refuse = 'too old|no device with Vulkan'
+minutes = 5

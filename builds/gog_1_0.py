@@ -27,6 +27,11 @@ NONLOCAL_JUMPS = [
 # Imports that never return.
 NORETURN_IMPORTS = ['ExitProcess', 'ExitThread', 'TerminateProcess']
 
+# The C runtime's exception handlers, linked into Game.exe, so the translator can't find them by name: with these it
+# reads the catch and __except tables of the functions that use them (AntiStatic's chat, 2026-12-21).
+CXX_FRAME_HANDLERS = [0x4b4292]
+SEH_HANDLERS = [0x4ba118]
+
 # Fixed-size tables the translator can move to bigger memory, for many mods at once (design
 # point 8). Constants inside a table's range in `funcs` (every function if no list is given)
 # become its run-time base; the immediates at `limits` equal to `count` become its run-time

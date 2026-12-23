@@ -11,6 +11,8 @@ own copy of the game (the GOG release), translated on your own computer.
 
 - **Anthony Airdo** ([AntAir267](https://github.com/AntAir267)): the project, its direction and
   testing; the made-up AI drivers' names.
+- **80T** ([80T](https://github.com/80T)), **The World's Most 1NSANE Bughunter**: tests every release,
+  and finds what everyone else misses.
 - Written with **Claude** (Anthropic).
 
 Its own code and files are released into the public domain (LICENSE, the Unlicense); the libraries

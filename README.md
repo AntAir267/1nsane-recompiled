@@ -87,6 +87,8 @@ Only these two computers so far:
 
 ## Credits and licence
 
+With special thanks to [80T](https://github.com/80T), **The World's Most 1NSANE Bughunter**.
+
 See [CREDITS.md](CREDITS.md). This project's own code is released into the public domain
 ([LICENSE](LICENSE)); the libraries and assets it uses keep their own licences.
 
