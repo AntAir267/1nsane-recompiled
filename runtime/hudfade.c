@@ -7,6 +7,9 @@
    step what 60 fps frames would have done in that time: the panel flashes at the 60 fps pace,
    updated N times a second. hud_fps = 0: one step a drawn frame, as the original.
 
+   The camera's name at the bottom after a camera switch is counted down in drawn frames too (20 of
+   them: 83 ms at 240 fps): it counts 60 times a second at most, a third of a second at any rate.
+
    The menus run one step a drawn frame too (their animations and the highlight's pace), their
    state in memory the game allocates; with menu_fps = N the frame rate outside a race is held to N
    (off by default: 0.2.9 held it to 60, which on a 240 Hz screen made the menus a quarter as fast and as
@@ -145,12 +148,40 @@ static int arrow_target_hook(CPU *c)
     return 0;
 }
 
+/* The camera's name after a switch: 0x44ddc0 sets 0x1c4576c to 20 and the race HUD (0x463bd0), which
+   draws the name while it is above 0, takes 1 off each drawn frame, its only other use [verified:
+   the decompile and gen/]. A step sooner than 1/60 s after the last one is put back. */
+#define NAME_FRAMES 0x1c4576cu
+static int (*prev_hud)(CPU *c);
+
+static int name_hook(CPU *c)
+{
+    static double tick, test_ms;        /* the time of the last step; --test's: its 60 fps, a step a frame */
+    int32_t was = (int32_t)R32(NAME_FRAMES);
+    if (!prev_hud || !prev_hud(c))
+        F_00463bd0_orig(c);
+    if (deterministic)
+        test_ms += test_frame_ms;
+    if (was <= 0 || (int32_t)R32(NAME_FRAMES) != was - 1)
+        return 1;
+    double t = deterministic ? test_ms : now_ms(), period = 1000.0 / 60;
+    if (t - tick > 100)                 /* the first, or after a pause */
+        tick = t;
+    else if (t - tick < period - 1)     /* (1 ms: a 60 Hz screen's own unevenness) */
+        W32(NAME_FRAMES, (uint32_t)was);
+    else
+        tick += period;
+    return 1;
+}
+
 void hudfade_init(void)
 {
     if (deterministic && !getenv("INSANE_ENHANCED"))
         return;                     /* the game as shipped: --test runs compare it */
     hook_hud_fade = fade_hook;
     hook_arrow_target = arrow_target_hook;
+    prev_hud = hook_race_hud;           /* widescreen.c's, opponents.c's and prompts.c's */
+    hook_race_hud = name_hook;
 }
 
 double port_frame_limit_ms(double ms)

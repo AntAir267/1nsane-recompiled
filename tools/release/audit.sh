@@ -1,7 +1,6 @@
 #!/bin/bash
 # tools/release/audit.sh PATH...: refuses a download that names this computer or another of its projects.
-# (From doublesteal2-recomp's, 2026-12-14; here it also looks for the farm PCs' names and the Windows
-# account's home folder, which the Windows builds' paths carried.)
+# It also looks for the names listed in tools/release/names.txt, one pattern a line, where there is one.
 # Reads every byte of every file under each PATH (binaries, Python bytecode, sources, licences) for
 #   - this account's home folder, its user name and the git author address,
 #   - every project folder beside this one (a name of 6+ characters with a dash, underscore or digit in it,
@@ -18,10 +17,10 @@ MAIN=$(cd "$ROOT" && dirname "$(realpath "$(git rev-parse --git-common-dir)")")
 pat=$(mktemp); trap 'rm -f "$pat"' EXIT
 {
     printf '%s\n' "$HOME" "$(id -un)" "$(git -C "$ROOT" config user.email 2>/dev/null)" "$(basename "$(dirname "$MAIN")")/"
-    ls -1 "$(dirname "$MAIN")" | awk 'length($0) >= 6 && $0 ~ /[-_0-9]/' | grep -v -x -E 'extract-xiso' |   # (a public tool's name)
+    ls -1 "$(dirname "$MAIN")" | awk 'length($0) >= 6 && $0 ~ /[-_0-9]/' | grep -v -x -F -f <(cat "$ROOT/tools/release/names-ok.txt" 2>/dev/null) |   # (public tools' names, one a line)
         grep -v -x -F "$(basename "$MAIN")" |  # (this project's own name is its players' data folder's: ~/.local/share/1nsane-native)
         while read -r n; do                    # (and names the public toolkit's own files already carry: AntiStatic's to answer for)
-            git -C "$ROOT/third_party/antistatic" grep -q -F "$n" 2>/dev/null || echo "$n"; done
+            grep -rqF -- "$n" "$ROOT"/third_party/antistatic/{translator,runtime} 2>/dev/null || echo "$n"; done
 } | awk 'length($0) >= 4' | sort -u > "$pat"
 bad=0
 hits=$(grep -rnaoF -f "$pat" -- "$@" 2>/dev/null | awk -F: '{print $1 ": " $NF}' | sort | uniq -c | sort -rn)
@@ -39,11 +38,10 @@ if [ -n "$other" ]; then
     grep -rlaE "$(printf '%s' "$other" | head -20 | paste -sd'|')" -- "$@" 2>/dev/null | head -20
     bad=1
 fi
-# the farm's PC names and the Windows account's folder (any case)
-pcs='\bpenguin-360|phx-studio|stubuntu|phoenix-reborn|\blappy\b|\bleona\b|\bwin-?max\b|users[\\/]+antair'
-pc=$(grep -rnaoiE "$pcs" -- "$@" 2>/dev/null | awk -F: '{print $1 ": " $NF}' | sort | uniq -c | sort -rn)
+names=$ROOT/tools/release/names.txt      # (any case)
+pc=$([ -s "$names" ] && grep -rnaoiE -f "$names" -- "$@" 2>/dev/null | awk -F: '{print $1 ": " $NF}' | sort | uniq -c | sort -rn)
 if [ -n "$pc" ]; then
-    echo "audit: PC names or the Windows account's folder found:"
+    echo "audit: listed names found:"
     echo "$pc" | head -20
     bad=1
 fi

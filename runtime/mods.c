@@ -4,7 +4,8 @@
 
    mods.txt, one folder per line ("cars <folder>" / "maps <folder>", # comments). A zip may hold
    any number of .idf files; the first archive of a name wins (stock files always win).
-   Archives are extracted once into <user>/modcache/ when the game first opens them.
+   Archives are extracted into <user>/modcache/ when the game first opens them, and again when the
+   download has changed (mods_path).
    RAR downloads (also ones named .zip, and RAR self-extracting programs, which are only read,
    never run) go through the system's libarchive, loaded at run time ("other archives" below).
    A zip cut short by a byte or two still reads when its directory is whole; password-protected
@@ -29,6 +30,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <utime.h>
 #include <zlib.h>
 #include "runtime.h"
 #include "mods.h"
@@ -46,7 +48,7 @@ typedef struct {
     char dir[1024];                     /* a folder of the same name next to a loose file, or "" */
     int usable;                         /* 0 unknown, 1 yes, -1 no (see usable()) */
     int other;                          /* in an archive libarchive reads, not a zip */
-    long size;                          /* then the entry's size */
+    long size;                          /* the entry's size, below 0 not known */
     int cached;                         /* its copy in the cache is known to be there (mods_path) */
 } Mod;
 
@@ -217,9 +219,11 @@ static int scan_zip(int kind, const char *path)
         if (p + 46 + nl > cdsize) break;
         char name[256];
         snprintf(name, sizeof name, "%.*s", (int)(nl < 255 ? nl : 255), (const char *)cd + p + 46);
-        if (!(le16(cd + p + 8) & 1))
-            add(kind, name, path, name, "");
-        else if (is_idf(name))
+        if (!(le16(cd + p + 8) & 1)) {
+            Mod *m = add(kind, name, path, name, "");
+            if (m)
+                m->size = (long)le32(cd + p + 24);
+        } else if (is_idf(name))
             LOG(LOG_ALWAYS, "mods: %s in %s is password-protected: left out", name, path);
         p += 46 + nl + xl + cl;
     }
@@ -681,6 +685,7 @@ void mods_init(void)
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *s = line;
+        if (!strncmp(s, "\xef\xbb\xbf", 3)) s += 3;       /* the mark some editors begin a UTF-8 file with */
         while (*s == ' ' || *s == '\t') s++;
         if (!*s || *s == '#') continue;
         int kind = !strncasecmp(s, "cars ", 5) ? 0 : !strncasecmp(s, "maps ", 5) ? 1 : -1;
@@ -773,7 +778,10 @@ static int extract(const Mod *m, const char *out)
     return extract_other(m, out) || extract_unar(m, out);
 }
 
-/* The host path of a fan archive, extracting it into the cache the first time. */
+/* The host path of a fan archive, extracting it into the cache the first time and when its
+   download has changed: a copy is given its download's date, and is that download's while the
+   date and the entry's size still agree. (The same date, not a later one: a new download may
+   carry an old date.) A copy that cannot be made again stays in use. */
 int mods_path(int kind, const char *name_idf, char *out, size_t n)
 {
     if (!mods_active) return 0;
@@ -802,14 +810,28 @@ int mods_path(int kind, const char *name_idf, char *out, size_t n)
             made[kind] = 1;
         }
         snprintf(out, n, "%s/%s.idf", dir, m->name);
-        struct stat st;
-        if (m->cached || stat(out, &st) == 0) {
+        if (m->cached)
+            return 1;
+        struct stat st, src;
+        int have = stat(out, &st) == 0, dated = stat(m->src, &src) == 0;
+        long long apart = have && dated ? llabs((long long)st.st_mtime - (long long)src.st_mtime) : 0;
+        /* (FAT keeps even seconds; an hour apart is summer time: FAT keeps local time, and Windows' utime and
+           stat may each reckon it their own way [guess], which would extract everything at every start) */
+        if (have && (apart <= 2 || (apart >= 3598 && apart <= 3602)) &&
+            (m->size < 0 || st.st_size == m->size)) {
             m->cached = 1;
             return 1;
         }
         if (!extract(m, out)) {
-            LOG(LOG_ALWAYS, "mods: cannot extract %s from %s", m->entry, m->src);
-            return 0;
+            LOG(LOG_ALWAYS, "mods: cannot extract %s from %s%s", m->entry, m->src,
+                have ? ": using the copy made before" : "");
+            m->cached = have;
+            return have;
+        }
+        if (dated) {
+            struct utimbuf t = {.actime = src.st_mtime, .modtime = src.st_mtime};
+            if (utime(out, &t) != 0)
+                LOG(LOG_FILE, "mods: cannot date %s: it is extracted again at the next start", out);
         }
         LOG(LOG_FILE, "mods: extracted %s from %s", m->entry, m->src);
         m->cached = 1;
@@ -882,7 +904,7 @@ static int usable(int kind, Mod *m)
     uint8_t h[20], c[4];
     int read = 0, other = 0;
     if (f && fread(h, 1, 20, f) == 20 && !memcmp(h, "FFFL", 4)) {
-        /* directory (tools/idfx.py in 1nsane-rip): count, 64-byte entries, name first */
+        /* directory (read from the game's files): count, 64-byte entries, name first */
         uint32_t ver = le32(h + 8), off = le32(h + 12), flags = le32(h + 16);
         if (ver == 0x10100) off ^= 0x123;
         else flags = 0;

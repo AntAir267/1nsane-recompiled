@@ -1,4 +1,0 @@
-venv capstone==5.0.9 unicorn==2.1.4
-toolkit AntiStatic-Recomp-Toolkit third_party/antistatic
-smoke tools/smoke.sh   # build, then the standard race's hashes at 400 and 3200 (a few minutes); exit 0 only on "same"
-path ~/.local/share/1nsane-native/game   # the game (Penguin has none)

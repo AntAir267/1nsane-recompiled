@@ -2,9 +2,9 @@
 """The car class table: classes for the Enhanced option CAR CLASSES: REORGANIZED and each car's
 measured numbers for the vehicle screen (DESIGN.md point 8; runtime/classes.c).
 
-Reads the class proposal (proposal.json: every car the game lists with Ant's fan folders, its
+Reads the class proposal (proposal.json: every car the game lists with the author's fan folders, its
 real vehicle, type, file stats, performance measured in the game and its proposed class; made in
-the analysis of 2026-10-18 and approved by Ant) and writes the table the port builds in
+the analysis of 2026-10-18 and approved by the author) and writes the table the port builds in
 (assets/car_classes.txt, gen/car_classes_txt.h): the classes in their order, then one line per
 car. A car the table doesn't name keeps its own .vht letter; a car_classes.txt in the user
 folder (the same lines) adds to or overrides the table.
@@ -27,7 +27,7 @@ usage: car_classes.py assets/car_classes_proposal.json > assets/car_classes.txt
 import json
 import sys
 
-# Ant's answers to the proposal (2026-10-18): the race classes are always unlocked; the
+# the author's answers to the proposal (2026-10-18): the race classes are always unlocked; the
 # championship classes and ODDITIES unlock as the game does it. The bonus cars (2026-10-19: in
 # their type's classes, no BONUS class) stay locked until won wherever they are (classes.c).
 UNLOCK = {'championship': 'game', 'other': 'game', 'race': 'always'}
@@ -40,7 +40,7 @@ def num(v, fmt):
 def main(path):
     p = json.load(open(path))
     out = ['# 1NSANE native: car classes and measured numbers (DESIGN.md point 8). Made by',
-           '# tools/car_classes.py from the class proposal Ant approved on 2026-10-18. A car not listed',
+           '# tools/car_classes.py from the class proposal the author approved on 2026-10-18. A car not listed',
            '# keeps its own .vht letter. A car_classes.txt in the user folder (the same lines) adds or',
            '# overrides entries; its car lines may leave out the numbers.',
            '#',

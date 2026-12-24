@@ -4,7 +4,7 @@
    (+0, 32 bytes) at start-up; the menus, the loading and event screens and the results lists all
    show it from there (Browse rows 0x4721c0, MV_MYVEHICLENAME 0x479ba0, the championship's car
    0x47b4a0, the loading screen 0x46cd00, the results 0x456da0 / 0x4585f0 / 0x459de0 as "%.21s").
-   Different downloads often carry the same name (Ant's folders: two "72 BLAZER", two "Jeep YJ",
+   Different downloads often carry the same name (the author's folders: two "72 BLAZER", two "Jeep YJ",
    two "NemesiS", three "Suzuki Samurai", and a fan "Wrecker" beside the stock bonus car), so
    the lists can't tell them apart. Once the list is complete (mods.c's champdef hook) every fan
    car whose name another car in the list shares (letter case and spaces aside) gets a tag:

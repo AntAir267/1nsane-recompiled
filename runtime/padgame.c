@@ -33,6 +33,8 @@
    handed to the game's own joystick set-up then (claim_joysticks), and the session becomes one
    with a controller (pad_activate): XBOX CONTROLLER joins the list without being chosen, the
    player's layout stays, and the merge below gives the controller its own controls beside it.
+   A controller set from earlier sessions is then left alone, unless the player chooses a
+   controller layout (late_pad).
    Unplugged, the game's device reads at rest (the input poll zeroes what it cannot read) and
    the keyboard goes on; one plugged back in, or another swapped in, takes the same joystick.
 
@@ -80,6 +82,7 @@
 static int pad_mode;            /* a controller was connected at start-up (or since: see pad_activate) */
 static int pad_active;          /* a controller has been connected this session: the hooks act */
 static int had_pad;             /* the store holds settings from a session with a controller */
+static int late_pad;            /* ... and this session's first one came after start-up: see padgame_exit */
 static int xbox_index = -1;     /* XBOX CONTROLLER's place in the list, -1 = none */
 static int xbox_virtual;        /* ... provided by the runtime, not (yet) a file */
 
@@ -643,7 +646,9 @@ static void chosen_layout(char name[NAME_SIZE])
    a controller (the hooks act; at exit its settings go to the controller set and the next session
    without one gets the keyboard set back, the settings so far being that set). The chosen layout
    is kept: the keyboard's stays, and the controller drives with its own beside it. XBOX
-   CONTROLLER joins the layout list (not chosen) if it is not there. */
+   CONTROLLER joins the layout list (not chosen) if it is not there. With a controller set saved
+   already it stays a keyboard session in the store until the exit (late_pad): the game's settings
+   are the keyboard's, and at exit they took the place of the player's own controller settings. */
 static void pad_activate(void)
 {
     pad_active = 1;
@@ -651,7 +656,10 @@ static void pad_activate(void)
         char name[NAME_SIZE];
         chosen_layout(name);
         save_set(OWN_KBD, name[0] ? name : NULL);
-        settings_put(OWN_REG, "Mode", 1, "controller", 11);
+        if (had_pad)
+            late_pad = 1;
+        else
+            settings_put(OWN_REG, "Mode", 1, "controller", 11);
         pad_mode = 1;
     }
     sets_init();
@@ -755,7 +763,14 @@ void padgame_exit(void)
         return;
     char name[NAME_SIZE];
     chosen_layout(name);
-    save_set(pad_mode ? OWN_PAD : OWN_KBD, name[0] ? name : NULL);
+    int pad = pad_mode;
+    if (late_pad) {                     /* the controller set only if the player chose a controller layout */
+        uint8_t lay[LAYOUT_SIZE];
+        pad = settings_get(GAME_REG, "Control1", NULL, lay, LAYOUT_SIZE) == LAYOUT_SIZE && pad_layout(lay);
+        if (pad)
+            settings_put(OWN_REG, "Mode", 1, "controller", 11);
+    }
+    save_set(pad ? OWN_PAD : OWN_KBD, name[0] ? name : NULL);
 }
 
 void padgame_frame(unsigned long frame)

@@ -36,7 +36,7 @@
    the bottom of the car's own wheels is a slip of the sign: as the car loads (0x494240), its
    height is mirrored (Mini: 0.5 m up, where other cars have theirs), with a log line.
 
-   3. Parts off the body in the vehicle preview (Ant: "detachable elements hover off of the
+   3. Parts off the body in the vehicle preview (the author: "detachable elements hover off of the
    car"; the original does the same): see "parts in the vehicle preview" below.
 
    4. Parts tied to physics points the car doesn't have, or to points in a line (12 cars): see
@@ -449,7 +449,7 @@ static int vehicle_controls_hook(CPU *c)
    kept as an offset in the frame of the triangle a, b, c (b - a, c - a and their cross product),
    which 0x49ca10 turns back into a place every frame. The numbers come from the .vht and are
    stored before the call (12 bytes before: 0x180 for the parts and lights, 0x90 for the rest);
-   0 0 0 means not tied. Of the 5419 ties in Ant's 406 fan cars, all but 23 give back their .vht
+   0 0 0 means not tied. Of the 5419 ties in the author's 406 fan cars, all but 23 give back their .vht
    place within 4.5 cm (0.2 cm for 99%; 4.5 is a light tied three times to the point it sits on,
    which the game puts on that point). The 23, in 12 cars: rear lights on points 25-27 of a
    24-point car (Monster Hummer, Honda Civic, Honda CRX, Plymouth Duster, VW Jetta, Mitsubishi
@@ -620,7 +620,7 @@ static int attach_hook(CPU *c)
    wheel's point is one of them): the .vht position measured from the model's origin. The
    previews never call it, so there a part keeps its .vht position measured from the points'
    centre. Stock cars have their four points centred on the origin (Pod and Wall within 4 cm);
-   345 of the 406 fan cars in Ant's folders do not, by up to a metre (Partiot's body
+   345 of the 406 fan cars in the author's folders do not, by up to a metre (Partiot's body
    93 cm above its chassis, a Land Cruiser's roof rack 55 cm above the roof; the Mini Cooper S's
    own readme: "the car in menu will have missplaced lights and parts"). The reference build
    places them the same way. Parts with no points (0 0 0) keep their .vht place in races too.
@@ -698,6 +698,44 @@ static int stock_car(const char *name)
         if (!strcasecmp(names[i], name))
             return 1;
     return 0;
+}
+
+/* 0x49b450(object): a car's wheels placed and turned by its steering angle (physics +0x1af8): in 0x49b750, and as the
+   custom setup's STEER LOCK changes it (0x479bc0, 0x479c40). The previews show the wheels at full lock. In a race
+   0x49f9b0 also turns the attached parts whose .vht "child" line ends in a steering factor (+0xe94: brake calipers, a
+   part on the steering wheel) by angle x factor, on top of the angle at +0x129c, and the steering wheel (+0x1b00) by
+   angle x +0x260 [verified: decompile, disassembly at 0x4a054e]. The previews never did: a caliper stayed straight in
+   a turned wheel (issue #31). Here a fan car's do the same. */
+#define PREVIEW_CAR 0x1c45518u
+static void part_turn(CPU *c, uint32_t lk, float angle)
+{
+    WF32(lk + 0x1c, angle);
+    guest_call(c, 0x480dc0, 2, lk + 0x14, lk + 0x20);       /* the angles' quaternion, its matrix */
+    guest_call(c, 0x4804d0, 2, lk + 0x14, lk + 0x30);
+    guest_call(c, 0x489820, 1, lk);                         /* the part put by its link */
+}
+
+static int wheels_place_hook(CPU *c)
+{
+    uint32_t obj = ARG(0);
+    F_0049b450_orig(c);
+    uint32_t ph = obj && obj == R32(PREVIEW_CAR) ? R32(obj + 0x98) : 0;
+    if (!ph || !mods_active || stock_car(obj == loaded_obj ? loaded_name : "?"))
+        return 1;
+    float steer = RF32(ph + 0x1af8);
+    for (uint32_t i = 0; i < R32(ph + 0x988) && i < LINK_PARTS; i++) {
+        uint32_t lk = R32(ph + 0xf14 + 4 * i);
+        float by = RF32(ph + 0xe94 + 4 * i);
+        if (!lk || by == 0.0f)
+            continue;
+        if (log_sizes)
+            logmsg(LOG_ALWAYS, "fancars:   part %u turns with the steering: %.3f x %.2f + %.3f (its .vht's %.3f)", i,
+                   steer, by, RF32(ph + 0x129c + 12 * i), RF32(ph + 0xa28 + 36 * i));
+        part_turn(c, lk, steer * by + RF32(ph + 0x129c + 12 * i));
+    }
+    if (R32(ph + 0x1b00))
+        part_turn(c, R32(ph + 0x1b00), steer * RF32(ph + 0x260));
+    return 1;
 }
 
 static int vehicle_place_hook(CPU *c)
@@ -784,6 +822,7 @@ void fancars_init(void)
     hook_vehicle_load = vehicle_load_hook;
     hook_car_tex_load = car_tex_hook;
     hook_vehicle_place = vehicle_place_hook;
+    hook_wheels_place = wheels_place_hook;
     hook_attach_offset = attach_hook;
     hook_vehicle_controls = vehicle_controls_hook;
 }

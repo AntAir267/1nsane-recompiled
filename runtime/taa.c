@@ -15,8 +15,10 @@
    dashboard, skinned to the body, and the gauges), into the same depth as the world: the steering
    wheel and the driver's hands, part of the world, stand in front of the dashboard. So the scene
    stays open through 0x462550 then; ended after the world, the dashboard was drawn into the back
-   buffer's own depth, which has none of the scene's, and covered the wheel and hands (Ant: "the
-   game normally shows the steering wheel in first person").
+   buffer's own depth, which has none of the scene's, and covered the wheel and hands (the author: "the
+   game normally shows the steering wheel in first person"). Looking back from the driver camera,
+   0x465b60 sets 0x1bc71bc to the rear view's own flag while it draws the world, so whether a cockpit
+   comes is read before it (issue #22: the car's inside covered the parts lying in it).
    Off in --test runs unless INSANE_ENHANCED is set: the hooks are not even put in. */
 #include <stdlib.h>
 #include "runtime.h"
@@ -37,12 +39,20 @@
 static int (*prev_world)(CPU *), (*prev_sky)(CPU *), (*prev_terrain)(CPU *), (*prev_water)(CPU *),
     (*prev_parts)(CPU *), (*prev_shadow)(CPU *);
 static int in_scene;
+static int in_car;                      /* IN_CAR as the race's view began: a cockpit comes after it */
 static int cockpit_due;                 /* the scene left open for the cockpit (0x462550) */
 
 static VkScene camera(void)
 {
     VkScene s = {{(int32_t)R32(CAM_X), (int32_t)R32(CAM_Y), (int32_t)R32(CAM_Z)}};
     return s;
+}
+
+/* 0x465b60(): the race's view, the world in it (IN_CAR is another value during it when looking back) */
+static int view_hook(CPU *c)
+{
+    in_car = R32(IN_CAR) != 0;
+    return 0;
 }
 
 /* 0x465950(range, ...): the world round a camera */
@@ -65,7 +75,7 @@ static int world_hook(CPU *c)
         F_00465950_orig(c);
     vk_tnl_min = min;
     in_scene = 0;
-    if (R32(IN_CAR))
+    if (in_car)
         cockpit_due = 1;                /* (ended after the cockpit) */
     else
         vk_scene_end();
@@ -123,6 +133,7 @@ void taa_init(void)
     if (deterministic && !getenv("INSANE_ENHANCED"))
         return;
     /* after shadows.c and drawdist.c: theirs run inside ours */
+    hook_race_view = view_hook;
     prev_world = hook_world_draw;
     hook_world_draw = world_hook;
     prev_sky = hook_sky_draw;

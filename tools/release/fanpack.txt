@@ -1,0 +1,3 @@
+url https://github.com/AntAir267/1nsane-recompiled-fan-pack/releases/download/v1
+e40e0913114d0b098394f6bece88ed5b2fcd800bfaadfa5f1a8c62e92b771950 1535631360 fan-cars.tar
+2cbcdf6ff78d4bfe9f15e727c437bf1be01028093c475a7922426a1f726ac46f 399411200 fan-maps.tar

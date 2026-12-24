@@ -271,11 +271,13 @@ static int add_model(CPU *c, uint32_t obj, uint32_t model, int32_t depth)
     return 1;
 }
 
-/* Objects' models over the views (a model switch fades over XFADE views of the main camera):
-   open addressing by object, a slot free once its object was not drawn for a view */
+/* Objects' models over the views (a model switch fades over XFADE_MS): open addressing by object, a
+   slot free once its object was not drawn for a view. The fades' clock moves with the main views by the
+   time between them (20 views at 60 fps, 80 at 240); in --test by its frame's time, a view a step. */
 #define OBJ_STATES 8192
-#define XFADE 20
-static struct ObjState { uint32_t obj, gem, model, prev, start, seen, appear; } obj_states[OBJ_STATES];
+#define XFADE_MS (20 * 1000.0 / 60)
+static struct ObjState { uint32_t obj, gem, model, prev, seen; double start, appear; } obj_states[OBJ_STATES];
+static double fade_ms = 1000, fade_step = 1000.0 / 60;  /* the clock (never 0: no start) and its last step */
 static int cam_cut;         /* the camera jumped since the last view: no fades of model switches */
 
 static struct ObjState *obj_state(uint32_t obj)
@@ -297,8 +299,8 @@ static struct ObjState *obj_state(uint32_t obj)
 /* The fade of an object 0x4185d0 just drew (as node `node`): near the end of its list or the
    edge of the object box by distance, and for a while after its model changed (the old model
    drawn too, in the other pixels) */
-static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, uint32_t *hi_out, uint32_t *split_out,
-                   uint32_t *other_out, int32_t *depth_out);
+static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, double scale, uint32_t *hi_out,
+                   uint32_t *split_out, uint32_t *other_out, int32_t *depth_out);
 
 static void object_fade(CPU *c, uint32_t obj, uint32_t gem, uint32_t node)
 {
@@ -307,7 +309,7 @@ static void object_fade(CPU *c, uint32_t obj, uint32_t gem, uint32_t node)
     for (uint32_t u = 0; u < nm && !model; u++)
         if (R32(MODELS + 12 * u + 4) == node)
             model = R32(MODELS + 12 * u);
-    if (!model || !fade_of(obj, gem, model, &hi, &split, &other, &depth))
+    if (!model || !fade_of(obj, gem, model, 1, &hi, &split, &other, &depth))
         return;
     st_faded++;
     if (split < hi && other && R32(other + MODEL_MESH) && add_model(c, obj, other, depth)) {
@@ -322,9 +324,10 @@ static void object_fade(CPU *c, uint32_t obj, uint32_t gem, uint32_t node)
 }
 
 /* An object's fade with `model` (as 0x4185d0 picked it): 0 if none; else its coverage (hi, of 256),
-   and while it cross-fades from another model (other) the share the new one takes (split) */
-static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, uint32_t *hi_out, uint32_t *split_out,
-                   uint32_t *other_out, int32_t *depth_out)
+   and while it cross-fades from another model (other) the share the new one takes (split). scale: how
+   far the list's last distance moves out (1: the list has it already, object_draw_hook) */
+static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, double scale, uint32_t *hi_out,
+                   uint32_t *split_out, uint32_t *other_out, int32_t *depth_out)
 {
     int i = 0;
     while (i < 9 && R32(gem + LOD_MODEL + 4 * i) != model)
@@ -352,20 +355,23 @@ static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, uint32_t *hi_out,
     double cov = obj_range >= 16 ? clamp01((124.0 - m) / 12.0) : 1, lod = 1;
     uint32_t dist = i < 8 ? R32(gem + LOD_DIST + 4 * i) : 0x7f000000u;
     if ((int32_t)dist < 0x7f000000 && !R32(gem + LOD_MODEL + 4 * (i + 1))) {   /* the end of the list */
-        double D = (int32_t)dist / CELL;
+        double e = (int32_t)dist;
+        if (scale > 1 && i < 7 && dist >= 32u << 24)    /* (as far_model moves it) */
+            e = fmin(e * scale, 0x7e000000);
+        double D = e / CELL;
         cov = fmin(cov, clamp01((D - d) / (0.15 * D)));
     }
     /* a model switch since the last view (by distance: in the same list; animated objects change
-       lists): the old model too, for XFADE views */
+       lists): the old model too, for XFADE_MS */
     struct ObjState *o = obj_state(obj);
     /* The box (the game's moves in steps of 8 cells, its corner aligned): an object that comes
-       into it, in its outer 16 cells, fades in over XFADE views */
+       into it, in its outer 16 cells, fades in over XFADE_MS (- 1: sums of thirds) */
     if (o->seen + 1 != fade_gen && !cam_cut && obj_range < 16 && m > box_half - 16)
-        o->appear = fade_gen;
+        o->appear = fade_ms;
     else if (o->seen + 1 != fade_gen)
         o->appear = 0;
-    if (o->appear && fade_gen - o->appear < XFADE)
-        cov = fmin(cov, (fade_gen - o->appear + 1.0) / (XFADE + 1.0));
+    if (o->appear > 0 && fade_ms - o->appear < XFADE_MS - 1)
+        cov = fmin(cov, (fade_ms - o->appear + fade_step) / (XFADE_MS + fade_step));
     if (o->seen + 1 != fade_gen || !o->model || cam_cut || o->gem != gem)
         o->prev = 0;
     else if (o->model != model) {
@@ -377,17 +383,19 @@ static int fade_of(uint32_t obj, uint32_t gem, uint32_t model, uint32_t *hi_out,
                          RF32(CAM_MATRIX + 0x30)) / w : 0.0,
                 w > 0 ? (x * RF32(CAM_MATRIX + 0x04) + y * RF32(CAM_MATRIX + 0x14) + z * RF32(CAM_MATRIX + 0x24) +
                          RF32(CAM_MATRIX + 0x34)) / w : 0.0);
-        uint32_t done = fade_gen - o->start;
-        o->start = o->prev == model && done < XFADE ? fade_gen - (XFADE - done) : fade_gen;
+        double done = fade_ms - o->start;
+        o->start = o->prev == model && done < XFADE_MS - 1 ? fade_ms - (XFADE_MS - done) : fade_ms;
         o->prev = o->model;
     }
     o->model = model;
     o->gem = gem;
     o->seen = fade_gen;
     uint32_t other = 0;
-    if (o->prev && fade_gen - o->start < XFADE && R32(o->prev + MODEL_MESH) != R32(model + MODEL_MESH)) {
+    if (o->prev && fade_ms - o->start < XFADE_MS - 1 && R32(o->prev + MODEL_MESH) != R32(model + MODEL_MESH)) {
         other = o->prev;
-        lod = (fade_gen - o->start + 1.0) / (XFADE + 1.0);
+        lod = (fade_ms - o->start + fade_step) / (XFADE_MS + fade_step);
+        if (ddlog > 1)
+            LOG(LOG_ALWAYS, "drawdist: frame %lu: object %08x cross-fades, %.3f", frame_count, obj, lod);
     }
     if (cov >= 1 && lod >= 1)
         return 0;
@@ -614,7 +622,7 @@ typedef struct {
     FarPart p[FAR_PARTS];
 } FarMesh;
 static FarMesh *far_meshes[FAR_MESHES];
-static unsigned long st_far, st_far_kept, st_far_game, st_far_left;     /* INSANE_FAR_LOG */
+static unsigned long st_far, st_far_kept, st_far_game, st_far_left, st_far_gone;    /* INSANE_FAR_LOG */
 
 #define SHADES 8192
 static struct { uint32_t obj, shade; } shades[SHADES];  /* far_shade's */
@@ -878,7 +886,7 @@ static int far_take(CPU *c, uint32_t obj, uint32_t gem)
     FarInst fi = {obj, fm, NULL, 0, 0, near};
     uint32_t hi, split, other;
     int32_t fdepth;
-    if (fading && fade_of(obj, gem, model, &hi, &split, &other, &fdepth)) {
+    if (fading && fade_of(obj, gem, model, factor(), &hi, &split, &other, &fdepth)) {
         FarMesh *om = split < hi && other ? far_find(R32(other + MODEL_MESH), 0) : NULL;
         if (om && om->state == 1 && om != fm && !(near && om->twice)) {   /* cross-fading from its other model */
             fi.other = om;
@@ -889,6 +897,7 @@ static int far_take(CPU *c, uint32_t obj, uint32_t gem)
             return 0;
         } else
             fi.fade = VK_FADE(0, hi);
+        st_far_gone += !hi && m < 112;  /* (none should be: far_model stops at the list's end) */
     }
     far_list[far_n++] = fi;
     W32(mesh + 0x70, 0);
@@ -1041,7 +1050,7 @@ static void far_replay(CPU *c)
 /* ------------------------------------------------------------------ the map's copies
    The map wraps every 256 cells and the game draws each object once, where it is nearest (out to
    128 cells, faded out by 124). Past that, out to the far plane (2X 156 cells, 3X 234, 4X 312),
-   the objects of the map's copies round it are drawn too (Ant approved, 2026-10-19: "repeats with
+   the objects of the map's copies round it are drawn too (the author approved, 2026-10-19: "repeats with
    trees and buildings"): each static object the game has put in a view (copy_add) is kept in a
    16 x 16 grid of the map, each square's list biggest first; each view, for the copies round the
    one the camera is in (the 8 next to it; AUTO's 8X the next rings too) in reach and in view, the
@@ -1313,7 +1322,7 @@ static int models_draw_hook(CPU *c)
    The game loads a colour tile's texture while its own terrain needs it and lets it go again
    (TILE_TEX + 4t -> +0x7c, 0 when not loaded). The far terrain draws every copy of every tile, so a
    tile let go was a hole in it, at any draw distance, coming and going as the game's window moved
-   (Ant, 2026-10-19: flicker, and objects of the map's copies standing over nothing). Each tile's
+   (the author, 2026-10-19: flicker, and objects of the map's copies standing over nothing). Each tile's
    texture is now kept: when the game lets one go (drawdist_surface_gone, before its memory goes)
    its pixels are copied into a texture of ours (not the program's: no interfaces, in no list),
    which the far terrain draws until the game loads that tile again. A tile the game has not loaded
@@ -1729,7 +1738,7 @@ static int terrain_draw_hook(CPU *c)
 }
 
 /* ------------------------------------------------------------------ AUTO
-   DRAW DISTANCE AUTO (Ant, 2026-10-19: "queue the auto setting"): the reach follows what the
+   DRAW DISTANCE AUTO (the author, 2026-10-19: "queue the auto setting"): the reach follows what the
    camera can see, and what the ground hides is left out. Rays over the map's heights round the
    camera (AUTO_DIRS of them) keep the horizon along them: the steepest ground so far at each step
    out. Every 8th view (and at a cut) all round: the factor aims at the farthest place where ground
@@ -2043,6 +2052,11 @@ static int world_draw_hook(CPU *c)
         return 0;
     }
     fade_gen++;
+    static double fade_last = -1;
+    double t = deterministic ? 0 : now_ms();
+    fade_step = deterministic ? test_frame_ms : fade_last < 0 ? 1000.0 / 60 : fmin(t - fade_last, 100);
+    fade_last = t;
+    fade_ms += fade_step;
     static int copy_log = -1;   /* INSANE_COPY_LOG=1: each main view, the last one's far terrain draws and
                                    copies, and this one's camera, factor and far plane (the flicker hunt) */
     if (copy_log < 0)
@@ -2110,8 +2124,8 @@ static int world_draw_hook(CPU *c)
     st_faded = st_twice = st_hits = 0;
     if (far_log && frame_count % 500 == 0)
         LOG(LOG_ALWAYS, "drawdist: far objects this view: %lu drawn from kept meshes (%lu draws); left to the game: %lu "
-            "not kept yet, %lu not for kept meshes (lamps, animated, part by part, sprites)", st_far, st_far_kept,
-            st_far_game, st_far_left);
+            "not kept yet, %lu not for kept meshes (lamps, animated, part by part, sprites); %lu of the drawn faded out", st_far, st_far_kept,
+            st_far_game, st_far_left, st_far_gone);
     if (far_log && frame_count % 500 == 0)
         LOG(LOG_ALWAYS, "drawdist: the map's copies this view: %lu drawn in %lu instanced draws (%d objects listed)",
             st_copies, st_copy_draws, ncopy);
@@ -2126,7 +2140,7 @@ static int world_draw_hook(CPU *c)
         }
         LOG(LOG_ALWAYS, "drawdist: colour tiles: %d the game's, %d kept, %d none", loaded, kept, 16 - loaded - kept);
     }
-    st_far = st_far_kept = st_far_game = st_far_left = 0;
+    st_far = st_far_kept = st_far_game = st_far_left = st_far_gone = 0;
     st_copies = st_copy_draws = 0;
     if (ddlog) {
         static uint32_t most[2];

@@ -5,12 +5,10 @@ released yet. The Makefile applies them to the pinned copy before building its r
 in it is left alone), so local and release builds both carry them; delete each one when the game moves
 to a release that has it.
 
-None now: 0001-0003 (issues #13, #14, #20, #21) came out with AntiStatic v0.2.66 (2026-12-21); what each did is in
+- 0001-reflections-and-mirrors.patch (2026-12-23, on v0.2.69): three fixes, all on AntiStatic's main for v0.2.71; delete it
+  when the game moves there. Issue #21: ray-traced reflections skip hits on the sides a draw culls, and stay behind
+  see-through parts (lattices, fences, bushes). Issue #29: the scene goes in front of the in-car mirrors where it is, with
+  FSR 2, TAA, DLSS or a 16-bit scene. The compiled shader headers are included (glslang 16.2.0).
+
+Earlier: 0001-0003 (issues #13, #14, #20, #21) came out with AntiStatic v0.2.66 (2026-12-21); what each did is in
 its CHANGELOG and this file's history.
-
-pending/ holds changes sent to the toolkit that this game doesn't build with yet (the Makefile doesn't read it):
-
-- pending/reflections-undrawn-sides.patch (2026-12-22, from issue #21): ray-traced reflections skip hits on the sides a
-  draw culls (D3DCULL kept in ShadowGeom.flags bits 4-5). Sources only: draw.frag.refl.spv.h and .refl.motion.spv.h
-  are to be compiled again (glslangValidator --target-env vulkan1.3 -DRT_REFLECT [-DMOTION]). Now the toolkit's own
-  version (its branch refl-undrawn, 9945c7f), tested here: pictures, NVIDIA with validation, +0.27 ms at worst (890M).

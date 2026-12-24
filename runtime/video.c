@@ -54,7 +54,7 @@ typedef struct {
 
 static Movie *movie;                 /* the game plays one video at a time */
 
-/* Skipping (Ant: "can we have controller be able to skip the intro videos? and the skips should be
+/* Skipping (the author: "can we have controller be able to skip the intro videos? and the skips should be
    instantaneous"). The game skips a video when GetAsyncKeyState says Escape is down, looking once a
    video frame (0x43e1f0), so a quick tap between two looks was lost, and a controller never skipped.
    Escape and any controller button pressed while a video plays are kept until the game next looks

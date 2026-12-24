@@ -30,8 +30,7 @@ printf '#!/bin/sh\nexec %s cc -target %s "$@"\n' "$Z" "$T" > "$TOOLS/zcc"
 printf '#!/bin/sh\nexec %s c++ -target %s "$@"\n' "$Z" "$T" > "$TOOLS/zcxx"
 chmod +x "$TOOLS/zcc" "$TOOLS/zcxx"
 SYSINC="-idirafter /usr/include -idirafter /usr/include/x86_64-linux-gnu"
-# No path of this PC in the download (2026-12-14: every earlier one carried /home/<user>/... in its debug
-# information, file-name strings and Python caches): source paths written as if built in /build, the
+# No path of this PC in the download: source paths written as if built in /build, the
 # shipped programs and libraries stripped of debug information, no .pyc; tools/release/audit.sh checks
 # every file before the AppImage is made.
 PREFIX="-ffile-prefix-map=$ROOT=/build -ffile-prefix-map=$HOME=/build"
@@ -98,13 +97,7 @@ echo "== the launcher"
 echo "== Zig, the fan pack's list, innoextract"
 cp -a "$(readlink -f "$ZDIR")" "$B/zig"
 rm -rf "$B/zig/doc"
-{ echo "url https://github.com/AntAir267/1nsane-recompiled-fan-pack/releases/download/v1"
-  for f in fan-cars.tar fan-maps.tar; do
-      line=$(gh release view v1 --repo AntAir267/1nsane-recompiled-fan-pack --json assets \
-             --jq ".assets[] | select(.name==\"$f\") | \"\(.size)\"")
-      sha=$(curl -fsSL "https://github.com/AntAir267/1nsane-recompiled-fan-pack/releases/download/v1/SHA256SUMS" | grep " $f\$" | cut -c1-64)
-      echo "$sha $line $f"
-  done; } > "$B/fanpack.txt"
+cp tools/release/fanpack.txt "$B/"            # (the fan pack the launcher offers: its address, sizes and SHA-256s)
 [ -x "$INNO" ] || { echo "needs third_party/innoextract (third_party/README.md): it unpacks the GOG installer"; exit 1; }
 cp "$INNO" "$B/innoextract"
 

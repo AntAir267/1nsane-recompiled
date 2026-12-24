@@ -479,10 +479,37 @@ static int flat_quad_hook(CPU *c)
     return 0;
 }
 
+/* The big place top left (0x463bd0: "%d" in size 5 centred on -0.83, then "/%d" and, when tied, "="
+   below it, in size 3 from -0.78) was laid out for one digit: with two the place ran over the slash and
+   the total. They move right by what the first digit adds to the place's right half, so the slash
+   stays as far from the last digit as from that digit alone [verified: the decompile, the return
+   addresses in gen/]. tools/dev/bigplace.sh checks the picture. */
+#define PLACE_RET   0x4641abu           /* 0x481380 called for the place, */
+#define TOTAL_RET   0x4641e9u           /* ... for the slash and the total, */
+#define TIED_RET    0x464230u           /* ... for the "=" */
+static void place_shift(CPU *c)
+{
+    static float shift;
+    static int logged;
+    uint32_t ret = R32(c->esp);
+    if (ret == PLACE_RET) {
+        const char *s = (const char *)gptr(R32(c->esp + 12));
+        size_t n = strlen(s);
+        shift = n > 1 ? (text_width(s) - text_width(s + n - 1)) / 2 : 0;
+        if (oplog && !logged && shift > 0) {
+            logged = 1;
+            LOG(LOG_ALWAYS, "opponents: place %s: the slash and the total %.3f to the right (frame %lu)", s, shift,
+                frame_count);
+        }
+    } else if ((ret == TOTAL_RET || ret == TIED_RET) && shift > 0)
+        WF32(c->esp + 4, RF32(c->esp + 4) + shift);
+}
+
 /* 0x481380(x, y, text): a line of text */
 static int text_draw_hook(CPU *c)
 {
     classes_browse_sync();              /* Vehicle > Browse's position follows the chosen car */
+    place_shift(c);
     if (!tbl.on)
         return 0;
     float x = RF32(c->esp + 4), y = RF32(c->esp + 8);
@@ -495,7 +522,7 @@ static int text_draw_hook(CPU *c)
 /* 0x4621c0: the opponent table, one row per participant at its place in the standings (+0x380:
    rows 0-3 in the left column, 4-7 in the right). With more than 8 it is handed a copy of 8
    records: the four leaders, then four rows round the player. */
-static int hud_table_hook(CPU *c)
+static int hud_table_rows(CPU *c)
 {
     static uint32_t copy;
     uint32_t n = R32(PART_COUNT);
@@ -553,6 +580,46 @@ static int hud_table_hook(CPU *c)
     return 1;
 }
 
+/* The table in widescreen: it starts at GAME_HUD_LEFT (-1..1), 0.305 wide with up to 4 cars, else 0.605. Its panel,
+   colour dots and names are queued and drawn in batches, which can part anywhere; a batch with only the dots lies in
+   the picture's left half and went to the screen's edge without the rest (issue #25). A table across the middle stays
+   where it is as one piece: what was queued before it is drawn first, then its own [verified: tools/dev/cartable.sh]. */
+#define F_GLYPHS_DRAW   0x42a020u       /* (buffer, 5): draws a batch's queued quads */
+static void draw_queued(CPU *c)
+{
+    guest_call(c, F_GLYPHS_DRAW, 2, 0, 5);
+    guest_call(c, F_GLYPHS_DRAW, 2, 1, 5);
+    guest_call(c, 0x41f7e0u, 0);        /* (as the end of the 2D, 0x41fb80) */
+}
+
+static int hud_table_hook(CPU *c)
+{
+    if (RF32(GAME_HUD_LEFT) + ((int32_t)R32(PART_COUNT) < 5 ? 0.305f : 0.605f) <= 0.0f)
+        return hud_table_rows(c);
+    draw_queued(c);
+    ws_menu_depth++;
+    if (!hud_table_rows(c))
+        F_004621c0_orig(c);
+    draw_queued(c);
+    ws_menu_depth--;
+    return 1;
+}
+
+/* 0x4613f0: the checkpoint panel after the table, from x GAME_HUD_LEFT but not left of -0.11, 0.225 wide, its arrow a 3D
+   piece of its own. Across the middle the panel stayed and an arrow just right of the middle went to the right without
+   it (the middle map size with 5 cars or more): one piece too. */
+static int hud_checkpoint_hook(CPU *c)
+{
+    if (RF32(GAME_HUD_LEFT) >= 0.0f)
+        return 0;
+    draw_queued(c);
+    ws_menu_depth++;
+    F_004613f0_orig(c);
+    draw_queued(c);
+    ws_menu_depth--;
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the results screen */
 /* The results list (0x456da0 laps, 0x4585f0 Pathfinder, 0x459de0 the other modes) puts row k at
    y = 0x4c8360 + k * 0x4c8364 (-0.54 + k * 0.12) in text of 1.4 x 1.5: with more than 9 rows
@@ -580,7 +647,6 @@ static void results_places(Places *s, uint32_t row_addr, uint32_t *points)
    by its middle, so the end of a long list that came out in a batch of its own moved right. The
    list is drawn as a menu (its 4:3 layout, as the game's own results screen) and the batch
    emptied before it ends. */
-#define F_GLYPHS_DRAW   0x42a020u       /* (buffer, 5): draws a batch's queued quads */
 static void list_draw(CPU *c, void (*orig)(CPU *))
 {
     ws_menu_depth++;
@@ -1137,6 +1203,7 @@ void opponents_init(void)
     hook_opponents_pick = opponents_pick_hook;
     hook_link_pool = link_pool_hook;
     hook_hud_table = hud_table_hook;
+    hook_hud_checkpoint = hud_checkpoint_hook;
     hook_results_race = results_race_hook;
     hook_results_path = results_path_hook;
     hook_results_gates = results_gates_hook;

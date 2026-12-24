@@ -64,7 +64,7 @@ static float cap = 0.7f;
    light being as above: 1 a surface's own colour) */
 static float haze = 0.012f;
 
-/* Where a car's headlights are (Ant: "an El Camino with floating lights": the old guess, the front of
+/* Where a car's headlights are (the author: "an El Camino with floating lights": the old guess, the front of
    its physics points' box, stands out past many bodies). Two sources, checked against its body:
    - its .vht's [lights] lines (front, rear, brake, reverse: a lamp model at x y z in the car's frame),
      as the loader (0x498ec6 on) keeps them in the physics record: +0x874 how many (at most 32), +0x1414
@@ -303,7 +303,7 @@ int headlights_describe(uint32_t obj, FILE *f)
    then, a car's lamps sat high all race. A day race works them out when the lights are switched on, settled.
    Now worked out again while the records move from one frame to the next, and kept once they hold still (fixed);
    not after that, as damage and suspension move them a little all race) */
-static struct { uint32_t ph, npts; char name[20]; float at[4], sig; int fixed; } noses[16];   /* at[3]: its lamps either side of it */
+static struct { uint32_t ph, npts; char name[20]; float at[4], sig; int fixed; double since; } noses[16];   /* at[3]: its lamps either side of it */
 
 static float lamp_sig(uint32_t ph)
 {
@@ -314,7 +314,7 @@ static float lamp_sig(uint32_t ph)
         for (uint32_t k = 0; s && k < 3; k++)
             sum += (float)(int32_t)R32(s + 8 + 4 * k) / 65536.0f;
     }
-    return sum;
+    return n ? sum / (float)(n < 32 ? n : 32) : 0;
 }
 
 /* The lamp table (issue #2): each car's headlights by its file name, checked by hand against the car as the
@@ -384,7 +384,7 @@ static void tails_parse(const char *text)
     }
 }
 
-/* A tail glow for a car that has none (Ant: "add taillights to those 3 cars"): the glow is the lamp line's own
+/* A tail glow for a car that has none (the author: "add taillights to those 3 cars"): the glow is the lamp line's own
    model, loaded just before the tie (0x449840(path, size, 0, 1) into its object, +0x880 by the line's number:
    +0x90 the model, +0xec and +0xf0 its radius, +0xe0..+0xe8 its centre [verified: decompile 0x498ec6 on]).
    Some fan cars name a model they don't ship (Spy Hunter's rlight.gem: none, no glow), "null" (the Eclipse),
@@ -456,6 +456,12 @@ static const float *table_find(const char *name)
     return NULL;
 }
 
+/* how long (ms) the lamp records hold still before their place is kept. In time, not frames: they move with the physics,
+   and a fast screen draws the same step several times. Kept after one frame without a move, a 240 Hz screen's cars had
+   their lamps where the .vht puts them all race, while tests at a step a frame had them right (issue #2) [verified:
+   tools/dev/fastlamps.sh, vw2 at 240 and 60 frames a second] */
+#define LAMP_STILL 60.0
+#define LAMP_MOVED 6.0f         /* ... and how far (their coordinates' sum, a lamp) shows it was kept too early */
 static const float *nose(uint32_t obj, uint32_t ph, int car)
 {
     uint32_t n = R32(ph + PH_POINTS_N), pts = R32(ph + PH_POINTS);
@@ -467,13 +473,17 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
     float sig = lamp_sig(ph);
     for (int i = 0; i < 16; i++)
         if (noses[i].ph == ph && noses[i].npts == n && !strcmp(noses[i].name, name)) {
-            if (noses[i].fixed)
-                return noses[i].at;
-            if (fabsf(sig - noses[i].sig) < 0.5f) {
-                noses[i].fixed = 1;     /* (settled: kept from now on, as a day race's are) */
+            if (noses[i].fixed == 2)
+                return noses[i].at;     /* (the lamp table's) */
+            float moved = fabsf(sig - noses[i].sig);
+            if (noses[i].fixed) {
+                if (moved < LAMP_MOVED)
+                    return noses[i].at; /* (damage and suspension move them a little) */
+            } else if (moved < 0.5f) {
+                noses[i].fixed = now_ms() - noses[i].since >= LAMP_STILL;   /* (settled: kept, as a day race's are) */
                 return noses[i].at;
             }
-            slot = i;                   /* (its lamps still gliding into place: worked out again) */
+            slot = i;                   /* (gliding into place, or settled too early: worked out again) */
             break;
         }
     for (int i = 0; i < 16 && slot < 0; i++)
@@ -484,7 +494,8 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
         slot = car & 15;
     memcpy(noses[slot].name, name, sizeof name);
     const float *t = table_find(name);
-    noses[slot].fixed = t != NULL;     /* (the table's place doesn't move with the records) */
+    noses[slot].fixed = t ? 2 : 0;      /* (the table's place doesn't move with the records) */
+    noses[slot].since = now_ms();
     if (t) {
         noses[slot].ph = ph;
         noses[slot].npts = n;

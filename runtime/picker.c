@@ -167,7 +167,8 @@ static void jump(CPU *c, uint32_t menu, int picker, int how)
             if (p == n) p = 0;
         } else {
             while (p > 0 && class_of(&l, p - 1) == cls) p--;
-            p = (p - 1 + n) % n;
+            p = shown_from(&l, (p - 1 + n) % n, -1);    /* (past classes with no car to choose) */
+            if (p < 0) return;
             uint32_t prev = class_of(&l, p);
             while (p > 0 && class_of(&l, p - 1) == prev) p--;
         }

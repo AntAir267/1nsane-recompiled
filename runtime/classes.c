@@ -5,8 +5,8 @@
 
    A car's class is the letter of its .vht's "group" line; the five championships own x 4X4,
    c SPORTS, p PICKUPS, t TRUCKS and w EXTREME, and every other letter is a class of its own (see
-   mods.c). With Ant's folders 270 cars of every kind share 4X4. The table (assets/car_classes.txt,
-   made by tools/car_classes.py from the 2026-10-18 analysis Ant approved: real-world type, and
+   mods.c). With the author's folders 270 cars of every kind share 4X4. The table (assets/car_classes.txt,
+   made by tools/car_classes.py from the 2026-10-18 analysis the author approved: real-world type, and
    speed measured in the game) gives each car a class and its measured numbers.
 
    Always (with fan content, ORIGINAL or REORGANIZED):
@@ -30,7 +30,7 @@
      order before the game numbers the classes (0x47d8a0 numbers the championships' letters 0-4
      and the others by first appearance, then sorts the list by class, which keeps an already
      sorted list as it is), so Browse shows 4X4, SPORTS, PICKUPS, TRUCKS, EXTREME, then the race
-     classes, each by file name. The seven bonus cars are in their type's classes (Ant, 2026-10-19:
+     classes, each by file name. The seven bonus cars are in their type's classes (the author, 2026-10-19:
      no BONUS class): the ATV in QUADS & BIKES, the Raider in 4X4, the Wrecker and Police in MUSCLE &
      CLASSICS, the Speeder in ODDITIES, the Rally 2.0i and Rallycroxx in RALLY;
    - unlocks: after 0x46e690 works out what is locked, the race classes' cars ("always" in the

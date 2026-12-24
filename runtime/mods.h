@@ -5,7 +5,7 @@
 extern int mods_active;
 void mods_init(void);
 int mods_list(int kind, char names[][64], int max);               /* "name.idf" entries */
-int mods_path(int kind, const char *name_idf, char *out, size_t n); /* host path, extracting once */
+int mods_path(int kind, const char *name_idf, char *out, size_t n); /* host path, extracting it, and again when the download changes */
 int mods_file(const char *rel, char *out, size_t n);  /* "Data/Vehicles/..." or "Data/Maps/...": host path */
 const char *mods_download(int kind, const char *name);  /* a fan car's/map's download path, NULL if stock */
 

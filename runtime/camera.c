@@ -20,7 +20,7 @@
    game's names for F1-F8) always start on that one. Only the switch at the countdown is changed (race mode 1: not replays, which have
    their own cameras, nor the attract-mode demo), and DefaultCamera is never written, so ORIGINAL
    stays as shipped. Free Roam has no countdown, so the game never makes that switch and stays on
-   22 (Ant: "the camera doesn't save in free roam"): there the chosen camera replaces 22 where the
+   22 (the author: "the camera doesn't save in free roam"): there the chosen camera replaces 22 where the
    race sets it up (0x45db76). The line is on DISPLAY OPTIONS, in the menus and in the pause menu (prompts.c
    adds it to the scripts). Off in --test runs unless INSANE_ENHANCED, like the Enhanced options. */
 #include <math.h>
@@ -43,7 +43,7 @@ static const uint32_t chosen_sites[] = {0x45eeb2u, 0x45ef20u};                  
 
 /* (shown: the game's own names for them, Text.idf's cameraname as it prints them at the screen's
    bottom on a switch, "driver camera" .. "external view", "3rd person view", cut to what the value
-   column holds, 12 letters; Ant knew F7 by its "external view", not by our first names, ORBIT 1 and
+   column holds, 12 letters; the author knew F7 by its "external view", not by our first names, ORBIT 1 and
    the like) */
 static const struct { const char *value, *shown; int camera; } choices[] = {
     {"original", "ORIGINAL", 0}, {"last", "LAST USED", -1},
@@ -177,16 +177,17 @@ static double spin(Spin *s, float h)
 /* F7, the external view (camera 41, kind 0x83): it stands round the car at the car's heading plus
    the head turn plus a turn of its own (0x21c70b4, which two of the game's keys step by 0.04 and
    which stays), so the head turn swung it at most a quarter round and back. ON: the head turn spins
-   it (spin(), into 0x21c70b4) instead: all the way round. */
+   it (spin(), added to 0x21c70b4 for the step only) instead: all the way round, and back to the
+   angle the keys chose, which stays theirs (it is saved, cam_ext_yaw). */
 static int external_step(CPU *c)
 {
     static Spin s;
-    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu);
-    s.turn = RF32(0x21c70b4u);          /* (the game's keys still turn it too) */
-    WF32(0x21c70b4u, (float)spin(&s, dz(h)));
+    float h = RF32(0x1c42490u), r = RF32(0x1ba668cu), key = RF32(0x21c70b4u);
+    WF32(0x21c70b4u, key + (float)spin(&s, dz(h)));
     WF32(0x1c42490u, 0.0f);             /* (not added to the view as well) */
     WF32(0x1ba668cu, dz(r));
     F_00485d60_orig(c);
+    WF32(0x21c70b4u, key);
     WF32(0x1c42490u, h);
     WF32(0x1ba668cu, r);
     return 1;
@@ -347,6 +348,100 @@ static int object_step_hook(CPU *c)
     return ran;
 }
 
+/* ------------------------------------------------------------------ the camera's own keys */
+/* 0x45ec00 (once a drawn frame, in races and replays) steps the camera's distance, height, pitch and
+   turn by a fixed amount while one of its keys (GameKeys 9-14: Page Up/Down, Home, End, Insert,
+   Delete) is held: at 240 fps four times as fast as at 60 [verified: the decompile, no time in it].
+   Each step is scaled to the time since the last frame, 60 steps a second at any frame rate. A
+   frame that chose a camera or went back to the default distance (0x21c70b0) is left whole: a jump. */
+#define CUSTOM_DIST     0x21c70b0u
+/* (lo, hi: the limits it checks before a step, times the float at 0x4cf958 for the distances and heights) */
+static const struct { uint32_t at; int n, real; float lo, hi; } key_values[] = {
+    {0x4ce880u, 3, 0, 0x1000000, 0x40000000},   /* the chase cameras' distance */
+    {0x4ce898u, 3, 0, 0x100000, 0x4000000},     /* ... height */
+    {0x4ce8b0u, 4, 0, 0x100000, 0x4000000},     /* the TV cameras' height */
+    {0x4ce8c4u, 2, 0, 0x1000000, 0x40000000},   /* F7's and F8's distance */
+    {0x4ce8ccu, 2, 1, -1.0f, 0.5f},             /* ... pitch */
+    {0x21c70b4u, 2, 1, -1e9f, 1e9f},            /* ... turn (no limit) */
+};
+#define NKEYVALUES (int)(sizeof key_values / sizeof *key_values)
+
+static int camera_keys_hook(CPU *c)
+{
+    static double last = -1;
+    double steps = 1, t;
+    if (deterministic)                  /* --test: one step a frame of its 60 fps clock, as shipped */
+        steps = test_frame_ms * 60.0 / 1000.0;
+    else {
+        t = now_ms();
+        if (last >= 0 && t - last < 1000)
+            steps = fmin((t - last) * 60.0 / 1000.0, 6.0);
+        last = t;
+    }
+    uint32_t cam = R32(CURRENT_CAMERA), custom = R32(CUSTOM_DIST), was[NKEYVALUES][4];
+    for (int k = 0; k < NKEYVALUES; k++)
+        for (int j = 0; j < key_values[k].n; j++)
+            was[k][j] = R32(key_values[k].at + 4 * (uint32_t)j);
+    F_0045ec00_orig(c);
+    if (fabs(steps - 1) < 1e-6 || R32(CURRENT_CAMERA) != cam || R32(CUSTOM_DIST) != custom)
+        return 1;
+    for (int k = 0; k < NKEYVALUES; k++)
+        for (int j = 0; j < key_values[k].n; j++) {
+            uint32_t a = key_values[k].at + 4 * (uint32_t)j;
+            if (R32(a) == was[k][j])
+                continue;
+            int real = key_values[k].real;
+            double unit = real ? 1 : RF32(0x4cf958u), lo = key_values[k].lo * unit, hi = key_values[k].hi * unit;
+            float f;
+            memcpy(&f, &was[k][j], 4);
+            double old = real ? f : (int32_t)was[k][j], now = real ? RF32(a) : (int32_t)R32(a);
+            double v = old + (now - old) * steps;
+            if (steps > 1)              /* (not past the limit, or where the game's own step ends past it) */
+                v = now > old ? fmin(v, fmax(now, hi)) : fmax(v, fmin(now, lo));
+            if (real)
+                WF32(a, (float)v);
+            else
+                W32(a, (uint32_t)(int32_t)lrint(v));
+        }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ the rear view's sound */
+/* REAR VIEW SOUND (options.txt rear_view_sound = original | view; issue #30). 0x493590(camera, 1.0)
+   takes the camera's place (+0x30), speed (+0x3c) and angles (+0x48) as the listener's each frame,
+   and 0x493860 pans a sound by its side of them. While the player looks back (0x1c54ce0) the game
+   hands it the camera looking ahead all the same, so a car seen on the right is heard on the left.
+   VIEW: the place and angles of the rear view's own camera (0x1c0dc00, 0x465b60 fills it as it
+   draws; so not on the first frame, when it is still the last look back's). The speed stays. */
+#define LOOKING_BACK    0x1c54ce0u
+#define REAR_CAMERA     0x1c0dc00u
+
+static int listener_hook(CPU *c)
+{
+    static int was_back;
+    static const uint32_t fields[6] = {0x30, 0x34, 0x38, 0x48, 0x4c, 0x50};
+    uint32_t cam = R32(c->esp + 4), kept[6];
+    int back = R32(LOOKING_BACK) != 0, ready = back && was_back;
+    was_back = back;
+    if (cam_log < 0)
+        cam_log = getenv("INSANE_CAM_LOG") != NULL;
+    if (cam_log && frame_count % 20 == 0)
+        for (uint32_t s = 0x21f6a98u; s < 0x21f7818u; s += 0x6c)    /* (the last frame's sounds) */
+            if (R32(s))
+                LOG(LOG_ALWAYS, "listener %lu: back %d sound %x of %x volume %d pan %d", frame_count, back, R32(s + 4),
+                    R32(s), (int)R32(s + 12), (int)R32(s + 16));
+    if (!ready || !cam || strcasecmp(option_str("rear_view_sound", "original"), "view"))
+        return 0;
+    for (int k = 0; k < 6; k++) {
+        kept[k] = R32(cam + fields[k]);
+        W32(cam + fields[k], R32(REAR_CAMERA + fields[k]));
+    }
+    F_00493590_orig(c);
+    for (int k = 0; k < 6; k++)
+        W32(cam + fields[k], kept[k]);
+    return 1;
+}
+
 /* ------------------------------------------------------------------ the menu line */
 static uint32_t text_buf;
 
@@ -399,6 +494,8 @@ void camera_init(void)
         return;                     /* the game as shipped: --test runs compare it */
     hook_camera_set = camera_hook;
     hook_object_step = object_step_hook;
+    hook_camera_keys = camera_keys_hook;
+    hook_sound_listener = listener_hook;
     prev_vars = hook_menu_vars;
     hook_menu_vars = vars_hook;
 }

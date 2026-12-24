@@ -92,15 +92,23 @@ HOOKS = {
     0x441cb0: 'control_axis',   # one axis of the layout in use -> its control value (a race's controls)
     0x485d60: 'object_step',    # (object): one object's dynamics step, by its kind (+0x61): the chase cameras' among them (camera.c)
     0x44ddc0: 'camera_set',     # (camera, player): the race view's camera (start camera, camera.c)
+    0x45ec00: 'camera_keys',    # a race's or replay's game keys, once a drawn frame: the camera's distance, height, turn (camera.c)
     0x47cff0: 'menu_vars',      # links the menu variable table into a menu being loaded
     0x46cd00: 'game_start',     # a game starts: resets the wheel-scale cheat among others
     0x46ef80: 'preview_load',   # loads the vehicle screen's car (enhanced.c QUICK RACE SETUP keeps the setup, issue #4)
     0x47a070: 'setup_reset',    # the setup actions' first step (enhanced.c QUICK RACE SETUP, issue #4)
     0x41cb20: 'incar_mirrors',  # the in-car view's mirrors (widescreen.c, issue #14)
     0x4661c0: 'race_frame',     # draws a race frame: the world, name labels, HUD, pause menu
+    # saved replays (replays.c, issue #6): a race's file made or a replay's opened, a record read, the file
+    # ended (0x441c10 jumps to 0x44d280), MA_PLAYREPLAY
+    0x44cc30: 'replay_open',
+    0x44d070: 'replay_read',
+    0x441c10: 'replay_end',
+    0x478210: 'replay_play',
     0x466a90: 'replay_frame',   # draws a replay's frame: the world, the dashboard, the replay's controls (widescreen.c)
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
+    0x45fb00: 'race_map',       # a map with the cars' marks: the small one's and the big one's (widescreen.c, issue #33)
     0x4759b0: 'menu_draw',      # draws a menu's objects
     0x480710: 'arrow_target',   # (called once, by the checkpoint arrow just before it checks if its target moved; esi: the target's position)
     0x44d340: 'hud_fade',       # (colour, target, step): the checkpoint panel's flash fading back (hudfade.c)
@@ -137,6 +145,8 @@ HOOKS = {
     # object put in the frame's lists, the terrain drawn (range); an object mesh's piece chosen,
     # an instance added to a batch, a batch drawn (slot, -1 all, -2 none), an instance's lights
     # set before its draw (the two kinds)
+    0x465b60: 'race_view',          # the race's view: its mirrors, then the world (taa.c)
+    0x493590: 'sound_listener',     # where the sounds are heard from this frame (camera.c, issue #30)
     0x465950: 'world_draw',
     0x412b00: 'fog_new',
     0x401580: 'terrain_buffers',
@@ -175,6 +185,7 @@ HOOKS = {
     0x449dc0: 'caches_empty',
     0x45e500: 'opponents_pick',
     0x484dd0: 'link_pool',
+    0x4613f0: 'hud_checkpoint',     # the checkpoint panel, its arrow and distance (opponents.c, beside the table)
     0x4621c0: 'hud_table',
     0x456da0: 'results_race',
     0x4585f0: 'results_path',
@@ -215,6 +226,8 @@ HOOKS = {
     # ... and parts off the body in the vehicle preview (fancars.c): a loaded car placed on the
     # ground (1: a vehicle screen's preview, 0: a race)
     0x49b750: 'vehicle_place',
+    # ... and its wheels placed and turned by the steering (fancars.c: the parts turning with them in the previews)
+    0x49b450: 'wheels_place',
     # ... and a part tied to points the car doesn't have or to points in a line (fancars.c): a
     # part's place kept relative to three physics points, as the car loads
     0x4940d0: 'attach_offset',

@@ -21,7 +21,7 @@ export LC_ALL=C
 cd "$(dirname "$0")/../.."
 ROOT=$PWD
 OUT=$(realpath -m "${1:?usage: windows.sh OUT_DIR}")
-JOBS=${JOBS:-${T7_JOBS:-8}}
+JOBS=${JOBS:-8}
 TP=$(realpath "${TP:-$ROOT/third_party}")
 W=$TP/win
 Z=$TP/zig-x86_64-linux-0.17.0/zig
@@ -60,8 +60,7 @@ chmod +x "$R/bin/pkg-config" "$R/bin/windres"
 echo "== the game built with Zig (the runtime is what the download carries; the rest checks it)"
 rm -rf build/obj build/1nsane.exe build/nvngx_dlss.dll      # (from scratch: make doesn't see changed flags)
 AS=third_party/antistatic/runtime         # (AntiStatic, the shared toolkit: its runtime and translator)
-# No path of this PC in the download (2026-12-14: the earlier zips carried the Windows account's home folder in their
-# libraries and ffmpeg.exe): source paths written as if built in /build, the shipped libraries stripped of
+# No path of this PC in the download: source paths written as if built in /build, the shipped libraries stripped of
 # debug information (win_deps.sh builds its parts the same way); tools/release/audit.sh checks every file
 # before the zip is made.
 PREFIX="-ffile-prefix-map=$ROOT=/build -ffile-prefix-map=$HOME=/build"
@@ -121,14 +120,7 @@ rm -f "$B"/*.pdb
 echo "== Zig, the fan pack's list, innoextract"
 cp -a "$ZW" "$B/zig"
 rm -rf "$B/zig/doc"
-PACK=https://github.com/AntAir267/1nsane-recompiled-fan-pack/releases/download/v1
-{ echo "url $PACK"
-  sums=$(curl -fsSL "$PACK/SHA256SUMS")
-  rel=$(curl -fsSL https://api.github.com/repos/AntAir267/1nsane-recompiled-fan-pack/releases/tags/v1)
-  for f in fan-cars.tar fan-maps.tar; do
-      size=$(printf '%s' "$rel" | python3 -c "import json,sys; print(next(a['size'] for a in json.load(sys.stdin)['assets'] if a['name']==sys.argv[1]))" "$f")
-      echo "$(printf '%s\n' "$sums" | grep " $f\$" | cut -c1-64) $size $f"
-  done; } > "$B/fanpack.txt"
+cp tools/release/fanpack.txt "$B/"            # (the fan pack the launcher offers: its address, sizes and SHA-256s)
 [ "$(wc -l < "$B/fanpack.txt")" = 3 ] || { echo "the fan pack's list is incomplete"; exit 1; }
 cp "$INNO/innoextract.exe" "$B/innoextract.exe"
 cp -r "$INNO/license" "$B/innoextract-license"

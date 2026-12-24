@@ -14,8 +14,9 @@
    Windows the launcher's own folder, or INSANE_BUNDLE): VERSION, zig/, translate (on Windows python/
    and tools/recomp.py), innoextract,
    builds/, include/, lib/, fanpack.txt, and on Windows bin/ (copied beside the game it builds).
-   User folder: the game's own (INSANE_USER, else XDG_DATA_HOME or ~/.local/share, or %APPDATA%, then
-   /1nsane-native).
+   User folder: the game's own (INSANE_USER, else ~/.local/share or %APPDATA%, then /1nsane-native).
+   Not XDG_DATA_HOME's: the game never looks there (up to 0.2.12 the launcher did; what it left there
+   is found and used, see find_old_folder).
 
    Without a window (--setup-from <folder or installer> [--fan-pack] [--no-launch]) it does the same
    in the terminal: for tests and for those who prefer it. */
@@ -37,6 +38,7 @@
 #endif
 
 static char bundle[1024], user[1024];
+static char old_user[1024];             /* an earlier setup's folder under XDG_DATA_HOME, "" if none */
 static char version[128];
 static char release[32];                /* (VERSION's second word, as 0.1.1-alpha: shown by the title) */
 
@@ -88,6 +90,22 @@ static char *read_text(const char *p)
 static int write_text(const char *p, const char *s)
 {
     return SDL_SaveFile(p, s, SDL_strlen(s));
+}
+
+static Sint64 file_size(const char *p)     /* 0 if it isn't there */
+{
+    SDL_PathInfo i;
+    return SDL_GetPathInfo(p, &i) ? (Sint64)i.size : 0;
+}
+
+/* one of the text's lines is this one (the last may have no line end; Windows line ends count too) */
+static int has_line(const char *text, const char *line)
+{
+    size_t n = SDL_strlen(line);
+    for (const char *t = text; t && (t = SDL_strstr(t, line)); t++)
+        if ((t == text || t[-1] == '\n') && (!t[n] || t[n] == '\n' || t[n] == '\r'))
+            return 1;
+    return 0;
 }
 
 static void make_dirs(const char *p)
@@ -281,6 +299,14 @@ static int check_and_copy(const char *src)
     char dst_root[1024];
     path(dst_root, sizeof dst_root, user, "game");
     int same = !SDL_strcmp(src, dst_root);
+#ifndef _WIN32
+    /* (the same folder by another name, as a link: copying a file onto itself would empty it) */
+    char *a = realpath(src, NULL), *b = realpath(dst_root, NULL);
+    if (a && b && !strcmp(a, b))
+        same = 1;
+    free(a);
+    free(b);
+#endif
     for (int i = 0; i < nmanifest; i++) {
         char p[1024], hex[65];
         set_progress((double)i / nmanifest);
@@ -587,6 +613,93 @@ static int build_game(void)
 /* ------------------------------------------------------------------ the fan pack */
 typedef struct { char sha[65]; Sint64 size; char name[128]; } PackFile;
 
+/* the download running now, under the lock: stopped when the window closes (it would go on alone) */
+static SDL_Process *download;
+static int closing;
+
+/* url into dst, going on from what is there of it (curl's -C -); its exit code (33 or 36: the server
+   can't go on from there, nothing said yet), -1 if there is no curl.
+   A dropped or stalled connection is tried again here, 3 times without getting further, not by curl's
+   --retry: that one cuts the file back to where this curl began [verified: curl 8.18 and a test server
+   that stalls]. */
+static int fetch(const char *url, const char *dst, Sint64 got, Sint64 total)
+{
+    const char *argv[] = {"curl", "-fsSL", "-C", "-", "--connect-timeout", "30", "--speed-limit", "1024",
+                          "--speed-time", "60", "-o", dst, url, NULL};
+    for (int tries = 0;; tries++) {
+        Sint64 before = file_size(dst);
+        SDL_PropertiesID pr = SDL_CreateProperties();
+        SDL_SetPointerProperty(pr, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)argv);
+        SDL_SetNumberProperty(pr, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+        SDL_SetBooleanProperty(pr, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
+        SDL_LockMutex(lock);
+        SDL_Process *proc = download = closing ? NULL : SDL_CreateProcessWithProperties(pr);
+        SDL_UnlockMutex(lock);
+        SDL_DestroyProperties(pr);
+        if (!proc) {
+            say("Could not download", "curl is needed to fetch the fan pack");
+            return -1;
+        }
+        int code = 0;
+        for (;;) {
+            SDL_LockMutex(lock);
+            int ended = SDL_WaitProcess(proc, false, &code);
+            if (ended)
+                download = NULL;
+            SDL_UnlockMutex(lock);
+            if (ended)
+                break;
+            set_progress(0.8 * (double)(got + file_size(dst)) / (double)total);
+            SDL_Delay(200);
+        }
+        char *out = SDL_ReadProcess(proc, NULL, NULL);
+        SDL_DestroyProcess(proc);
+        if (file_size(dst) - before >= 1 << 20)
+            tries = 0;
+        if (code == 0 || code == 33 || code == 36 || tries >= 3) {
+            if (code != 0 && code != 33 && code != 36) {
+                char m[1024];
+                SDL_snprintf(m, sizeof m, "%s\nWhat came so far is kept: trying again goes on from there.", out ? out : "");
+                say("Could not download the fan pack", m);
+            }
+            SDL_free(out);
+            return code;
+        }
+        SDL_free(out);
+        SDL_Delay(1000u << tries);
+    }
+}
+
+/* FAN CARS & MAPS on */
+static void mods_on(void)
+{
+    char op[1024];
+    path(op, sizeof op, user, "options.txt");
+    char *opts = read_text(op);
+    if (!opts || !SDL_strstr(opts, "\nmods = on")) {
+        SDL_IOStream *io = SDL_IOFromFile(op, "ab");
+        if (io) {
+            SDL_IOprintf(io, "\nmods = on\n");
+            SDL_CloseIO(io);
+        }
+    }
+    SDL_free(opts);
+}
+
+/* the fan pack an earlier setup unpacked in its own folder is in use (mods.txt names it, see use_old_mods) */
+static int old_pack_used(const char *mods_txt)
+{
+    static const char *const lines[][2] = {{"cars", "Cars"}, {"maps", "Maps"}};
+    for (int i = 0; i < 2; i++) {
+        char d[1100], l[1200];
+        SDL_snprintf(d, sizeof d, "%s/mods/%s", old_user, lines[i][1]);
+        SDL_snprintf(l, sizeof l, "%s %s", lines[i][0], d);
+        if (!old_user[0] || !exists(d) || !has_line(mods_txt, l))
+            return 0;
+    }
+    return 1;
+}
+
 static int fan_pack(void)
 {
     char p[1024];
@@ -595,6 +708,18 @@ static int fan_pack(void)
     if (!s) {
         say("The fan pack's list is missing from this download", "");
         return 0;
+    }
+    char mt[1024];
+    path(mt, sizeof mt, user, "mods.txt");
+    char *now = read_text(mt);
+    int there = old_pack_used(now);
+    SDL_free(now);
+    if (there) {                         /* (a second copy would list every car twice) */
+        SDL_free(s);
+        mods_on();
+        set_progress(1);
+        say("The fan cars and maps are already there", "from the earlier setup's folder");
+        return 1;
     }
     PackFile files[16];
     int nf = 0;
@@ -619,42 +744,45 @@ static int fan_pack(void)
     path(mods, sizeof mods, user, "mods");
     make_dirs(mods);
     for (int i = 0; i < nf; i++) {
-        char dst[1024], url[1024], m[256];
+        char dst[1024], url[1024], m[256], done[1024], hex[65], dir[1024];
         path(dst, sizeof dst, mods, files[i].name);
+        /* a part unpacked by an earlier try that then failed is marked, and not fetched again (unless
+           its folder has been deleted since) */
+        SDL_snprintf(done, sizeof done, "%s/.%s.done", mods, files[i].name);
+        char *mark = read_text(done);
+        path(dir, sizeof dir, mods, SDL_strstr(files[i].name, "maps") ? "Maps" : "Cars");
+        int have = mark && !SDL_strcmp(mark, files[i].sha) && exists(dir);
+        SDL_free(mark);
+        if (have) {
+            got += files[i].size;
+            continue;
+        }
         SDL_snprintf(url, sizeof url, "%s/%s", url_base, files[i].name);
         SDL_snprintf(m, sizeof m, "%s (%lld MB)", files[i].name, (long long)(files[i].size >> 20));
-        say("Downloading the fan cars and maps", m);
-        const char *argv[] = {"curl", "-fsSL", "--retry", "3", "-o", dst, url, NULL};
-        SDL_PropertiesID pr = SDL_CreateProperties();
-        SDL_SetPointerProperty(pr, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, (void *)argv);
-        SDL_SetNumberProperty(pr, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
-        SDL_SetBooleanProperty(pr, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
-        SDL_Process *proc = SDL_CreateProcessWithProperties(pr);
-        SDL_DestroyProperties(pr);
-        if (!proc) {
-            say("Could not download", "curl is needed to fetch the fan pack");
-            return 0;
-        }
-        int code;
-        while (!SDL_WaitProcess(proc, false, &code)) {
-            SDL_PathInfo info;
-            if (SDL_GetPathInfo(dst, &info))
-                set_progress(0.8 * (double)(got + (Sint64)info.size) / (double)total);
-            SDL_Delay(200);
-        }
-        char *out = SDL_ReadProcess(proc, NULL, NULL);
-        SDL_DestroyProcess(proc);
-        if (code != 0) {
-            say("Could not download the fan pack", out ? out : "");
-            SDL_free(out);
-            return 0;
-        }
-        SDL_free(out);
-        char hex[65];
-        say("Checking the download", files[i].name);
-        if (!file_sha256(dst, hex, NULL) || SDL_strcmp(hex, files[i].sha)) {
-            say("The download was damaged", files[i].name);
-            return 0;
+        for (int again = 0;; again++) {
+            Sint64 part = file_size(dst);   /* (what an earlier try left) */
+            if (part > files[i].size) {
+                SDL_RemovePath(dst);
+                part = 0;
+            }
+            int code = 0;
+            if (part < files[i].size) {     /* (all there already: only checked) */
+                say("Downloading the fan cars and maps", m);
+                code = fetch(url, dst, got, total);
+            }
+            if (code == 0) {
+                say("Checking the download", files[i].name);
+                if (file_sha256(dst, hex, NULL) && !SDL_strcmp(hex, files[i].sha))
+                    break;
+                SDL_RemovePath(dst);
+                say("The download was damaged", files[i].name);
+            } else if (code == 33 || code == 36) {  /* the server can't go on from there: all of it again */
+                SDL_RemovePath(dst);
+                say("Could not download the fan pack", "the connection was lost");
+            } else
+                return 0;
+            if (again || (code == 0 && !part))      /* (a bad leftover is no failure: once more from the start) */
+                return 0;
         }
         say("Unpacking", files[i].name);
         const char *targv[] = {"tar", "-xf", dst, "-C", mods, NULL};
@@ -662,43 +790,41 @@ static int fan_pack(void)
             say("Could not unpack the fan pack", last_output);
             return 0;
         }
+        write_text(done, files[i].sha);
         SDL_RemovePath(dst);
         got += files[i].size;
         set_progress(0.8 * (double)got / (double)total);
     }
     /* mods.txt names its folders; FAN CARS & MAPS on */
-    char mt[1024];
-    path(mt, sizeof mt, user, "mods.txt");
     char *old = read_text(mt);
     char *add = SDL_malloc(4096);
     add[0] = 0;
     static const char *const lines[][2] = {{"cars", "Cars"}, {"maps", "Maps"}};
     for (int i = 0; i < 2; i++) {
         char l[1200];
-        SDL_snprintf(l, sizeof l, "%s %s/%s\n", lines[i][0], mods, lines[i][1]);
-        if (!old || !SDL_strstr(old, l))
+        SDL_snprintf(l, sizeof l, "%s %s/%s", lines[i][0], mods, lines[i][1]);
+        if (!has_line(old, l)) {
             SDL_strlcat(add, l, 4096);
+            SDL_strlcat(add, "\n", 4096);
+        }
     }
     SDL_IOStream *io = SDL_IOFromFile(mt, "ab");
     if (io) {
         if (!old)
             SDL_IOprintf(io, "# 1NSANE: Recompiled: folders of fan cars and maps, one per line\n");
+        else if (*old && old[SDL_strlen(old) - 1] != '\n' && *add)
+            SDL_IOprintf(io, "\n");      /* (written by hand, its last line without a line end) */
         SDL_IOprintf(io, "%s", add);
         SDL_CloseIO(io);
     }
+    for (int i = 0; i < nf; i++) {       /* (complete: adding it again later fetches all of it, a repair) */
+        char done[1024];
+        SDL_snprintf(done, sizeof done, "%s/.%s.done", mods, files[i].name);
+        SDL_RemovePath(done);
+    }
     SDL_free(old);
     SDL_free(add);
-    char op[1024];
-    path(op, sizeof op, user, "options.txt");
-    char *opts = read_text(op);
-    if (!opts || !SDL_strstr(opts, "\nmods = on")) {
-        io = SDL_IOFromFile(op, "ab");
-        if (io) {
-            SDL_IOprintf(io, "\nmods = on\n");
-            SDL_CloseIO(io);
-        }
-    }
-    SDL_free(opts);
+    mods_on();
     set_progress(1);
     say("Fan cars and maps added", "they show up in the game's car and map lists");
     return 1;
@@ -707,6 +833,22 @@ static int fan_pack(void)
 /* ------------------------------------------------------------------ tasks */
 static char source[1024];               /* what the player chose: a folder or the installer */
 static int want_fanpack;
+static volatile int fan_failed;         /* the fan pack didn't come, but the game is there to play */
+
+/* The mods.txt an earlier setup wrote in its own folder, where the game never saw it: into the user
+   folder if that has none, so its fan cars and maps (full paths, left where they are) show up. */
+static void use_old_mods(void)
+{
+    char from[1024], to[1024];
+    path(from, sizeof from, old_user, "mods.txt");
+    path(to, sizeof to, user, "mods.txt");
+    if (!old_user[0] || !exists(from) || exists(to))
+        return;
+    if (SDL_CopyFile(from, to))
+        SDL_Log("the fan cars and maps listed in %s are in use", from);
+    else
+        SDL_RemovePath(to);              /* (half a list would stand in the way of the next try) */
+}
 
 static int setup_task(void *unused)
 {
@@ -734,6 +876,8 @@ static int setup_task(void *unused)
         ok = check_and_copy(game);
     if (ok)
         ok = build_game();
+    if (ok)
+        use_old_mods();
     if (ok && want_fanpack)
         ok = fan_pack();
     task_ok = ok;
@@ -745,12 +889,14 @@ static int fanpack_task(void *unused)
 {
     (void)unused;
     task_ok = fan_pack();
+    fan_failed = !task_ok;
     task_done = 1;
     return 0;
 }
 
 static void start(SDL_ThreadFunction fn)
 {
+    fan_failed = 0;
     task_done = 0;
     task_ok = 1;
     SDL_Thread *t = SDL_CreateThread(fn, "setup", NULL);
@@ -795,6 +941,11 @@ static int detect(char *out, size_t n)
     char mark[1024], d0[1024];
     SDL_snprintf(mark, sizeof mark, "%s/game", user);
     if (find_game(mark, d0, sizeof d0)) {           /* (checked again before it is used) */
+        SDL_strlcpy(out, d0, n);
+        return 1;
+    }
+    SDL_snprintf(mark, sizeof mark, "%s/game", old_user);
+    if (old_user[0] && find_game(mark, d0, sizeof d0)) {
         SDL_strlcpy(out, d0, n);
         return 1;
     }
@@ -953,7 +1104,7 @@ static char found[1024];
 static int have_found;
 static int buttons[8], nbuttons;
 static SDL_FRect button_rects[8];
-static volatile int dialog_done;
+static volatile int dialog_done, dialog_failed;
 static char dialog_result[1024];
 
 static void dialog_cb(void *ud, const char *const *files, int filter)
@@ -961,6 +1112,10 @@ static void dialog_cb(void *ud, const char *const *files, int filter)
     (void)ud, (void)filter;
     if (files && files[0])
         SDL_strlcpy(dialog_result, files[0], sizeof dialog_result);
+    if (!files) {                        /* (no list at all: an error; a cancel is an empty list) */
+        SDL_Log("no file window: %s", SDL_GetError());
+        dialog_failed = 1;
+    }
     dialog_done = 1;
 }
 
@@ -1019,6 +1174,10 @@ static void layout(void)
         buttons[nbuttons++] = B_PLAY;
         buttons[nbuttons++] = B_FANPACK;
         buttons[nbuttons++] = B_QUIT;
+    } else if (page == P_ERROR && fan_failed) {
+        buttons[nbuttons++] = B_PLAY;
+        buttons[nbuttons++] = B_FANPACK;
+        buttons[nbuttons++] = B_QUIT;
     } else if (page == P_ERROR) {
         buttons[nbuttons++] = B_BACK;
         buttons[nbuttons++] = B_QUIT;
@@ -1062,6 +1221,12 @@ static void draw(void)
         } else
             y += text_wrapped(48, y, W - 96, "Show it where your copy is: the GOG installer, or the folder it was "
                                              "installed in.", 18, 0xb8b8c8);
+        if (old_user[0]) {
+            char m[1200];
+            SDL_snprintf(m, sizeof m, "An earlier setup used %s. Its copy of the game and its fan cars are used from there "
+                         "if you have no others; nothing in it is changed.", old_user);
+            text_wrapped(48, y, W - 96, m, 16, 0xb8b8c8);
+        }
     } else if (page == P_WORK || page == P_DONE || page == P_ERROR) {
         text(48, y, st, 26, page == P_ERROR ? 0xff7060 : 0xffffff);
         y += 44;
@@ -1090,6 +1255,31 @@ static void draw(void)
 }
 
 /* ------------------------------------------------------------------ main */
+#ifndef _WIN32
+/* Up to 0.2.12 setup used XDG_DATA_HOME's folder where that is set, and the game it built didn't start: it
+   looks in ~/.local/share only (AntiStatic's main.c). What such a setup left (the checked copy of the
+   game, the fan pack) is used from there and never changed; the game's own saves were never in it. */
+static void find_old_folder(void)
+{
+    const char *x = SDL_getenv("XDG_DATA_HOME");
+    char o[1024], g[1024], m[1024];
+    if (!x || !*x)
+        return;
+    path(o, sizeof o, x, "1nsane-native");
+    path(g, sizeof g, o, "game");
+    path(m, sizeof m, o, "mods.txt");
+    if (!exists(g) && !exists(m))
+        return;
+    char *a = realpath(o, NULL), *b = realpath(user, NULL);
+    if (a && b && strcmp(a, b)) {        /* (not the same folder by another name) */
+        SDL_strlcpy(old_user, o, sizeof old_user);
+        SDL_Log("an earlier setup used %s; the game's folder is %s", old_user, user);
+    }
+    free(a);
+    free(b);
+}
+#endif
+
 static void find_folders(void)
 {
     const char *b = SDL_getenv("INSANE_BUNDLE");
@@ -1113,14 +1303,14 @@ static void find_folders(void)
 #ifdef _WIN32
         SDL_snprintf(user, sizeof user, "%s/1nsane-native", SDL_getenv("APPDATA"));
 #else
-        const char *x = SDL_getenv("XDG_DATA_HOME");
-        if (x && *x)
-            SDL_snprintf(user, sizeof user, "%s/1nsane-native", x);
-        else
-            SDL_snprintf(user, sizeof user, "%s/.local/share/1nsane-native", SDL_getenv("HOME"));
+        SDL_snprintf(user, sizeof user, "%s/.local/share/1nsane-native", SDL_getenv("HOME"));
 #endif
     }
     make_dirs(user);
+#ifndef _WIN32
+    if (!u)
+        find_old_folder();
+#endif
     char vp[1024];
     path(vp, sizeof vp, bundle, "VERSION");
     char *v = read_text(vp);
@@ -1185,20 +1375,34 @@ int main(int argc, char **argv)
     have_found = detect(found, sizeof found);
     int quit = 0, was_working = 0;
     /* INSANE_LAUNCHER_SHOT=FILE saves each page it shows as FILE-<page>.bmp and quits on the first, or with
-       INSANE_LAUNCHER_PRESS=N (the Nth button of the first page) when the work it starts has ended. */
+       INSANE_LAUNCHER_PRESS=N (the Nth button of the first page) when the work it starts has ended; with
+       N,M,... the next is pressed then. INSANE_LAUNCHER_CLICK=1 presses with the mouse. */
     const char *shot = SDL_getenv("INSANE_LAUNCHER_SHOT"), *auto_press = SDL_getenv("INSANE_LAUNCHER_PRESS");
+    const char *presses = auto_press;
+    Uint64 press_frame = 5;
     int shot_page = -1, page_frames = 0;
     while (!quit) {
         SDL_Event e;
-        if (auto_press && frame == 5) {
+        if (presses && frame == press_frame) {
             SDL_Event a = {0};
             a.type = SDL_EVENT_USER;
+            a.user.code = SDL_atoi(presses);
+            presses = SDL_strchr(presses, ',');
+            if (presses)
+                presses++;
+            if (SDL_getenv("INSANE_LAUNCHER_CLICK") && a.user.code < nbuttons) {   /* (in window points, as SDL gives them) */
+                SDL_FRect r = button_rects[a.user.code];
+                float d = SDL_GetWindowPixelDensity(win);
+                a.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+                a.button.x = (r.x + r.w / 2) * scale / d, a.button.y = (r.y + r.h / 2) * scale / d;
+                SDL_Log("click at %.0f, %.0f: scale %.2f, density %.2f", a.button.x, a.button.y, scale, d);
+            }
             SDL_PushEvent(&a);
         }
         while (SDL_PollEvent(&e)) {
             int act = -1;
             if (e.type == SDL_EVENT_USER && auto_press)
-                act = SDL_atoi(auto_press);
+                act = e.user.code;
             switch (e.type) {
             case SDL_EVENT_QUIT: quit = 1; break;
             case SDL_EVENT_GAMEPAD_ADDED: SDL_OpenGamepad(e.gdevice.which); break;
@@ -1216,13 +1420,15 @@ int main(int argc, char **argv)
             case SDL_EVENT_MOUSE_MOTION:
                 for (int i = 0; i < nbuttons; i++) {
                     SDL_FRect r = button_rects[i];
-                    float x = e.motion.x / scale, y = e.motion.y / scale;
+                    float d = SDL_GetWindowPixelDensity(win);    /* (the mouse is in window points, scale in pixels) */
+                    float x = e.motion.x * d / scale, y = e.motion.y * d / scale;
                     if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
                         sel = i;
                 }
                 break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: {
-                float x = e.button.x / scale, y = e.button.y / scale;
+                float d = SDL_GetWindowPixelDensity(win);
+                float x = e.button.x * d / scale, y = e.button.y * d / scale;
                 for (int i = 0; i < nbuttons; i++) {
                     SDL_FRect r = button_rects[i];
                     if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
@@ -1244,7 +1450,14 @@ int main(int argc, char **argv)
         }
         if (dialog_done) {                /* a file or folder was chosen */
             dialog_done = 0;
-            if (dialog_result[0]) {
+            if (dialog_failed) {
+                dialog_failed = 0;
+                if (page == P_WELCOME) {
+                    say("Can't open a file window here", "Start this program in a terminal with --setup-from and "
+                        "the installer or the game's folder after it.");
+                    page = P_ERROR, sel = 0;
+                }
+            } else if (dialog_result[0]) {
                 SDL_strlcpy(source, dialog_result, sizeof source);
                 page = P_WORK;
                 start(setup_task);
@@ -1253,7 +1466,7 @@ int main(int argc, char **argv)
         if (page == P_WORK) {
             was_working = 1;
             if (task_done)
-                page = task_ok ? P_DONE : P_ERROR, sel = 0;
+                page = task_ok ? P_DONE : P_ERROR, sel = 0, press_frame = frame + 5;
         } else if (was_working && page != P_WORK)
             was_working = 0;
         draw();
@@ -1268,11 +1481,16 @@ int main(int argc, char **argv)
                     SDL_SaveBMP(sf, f);
                     SDL_DestroySurface(sf);
                 }
-                if (!auto_press || page == P_DONE || page == P_ERROR)
+                if (!auto_press || (!presses && (page == P_DONE || page == P_ERROR)))
                     quit = 1;
             }
         }
     }
+    SDL_LockMutex(lock);                 /* (a download still running: what came of it is kept for next time) */
+    closing = 1;
+    if (download)
+        SDL_KillProcess(download, true);
+    SDL_UnlockMutex(lock);
     SDL_Quit();
     return 0;
 }

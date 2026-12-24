@@ -125,6 +125,8 @@ static Setting settings[] = {
     {"MV_ENH_FONT", "font", {"original", "1nsanefont", "mirabel"}, {"ORIGINAL", "1NSANEFONT", "MIRABEL"}},  /* font.c */
     /* a SETUP line in QUICK RACE (classes.c: the championship's FACTORY / OFF-ROAD / RACE there too; issue #4) */
     {"MV_ENH_QRSETUP", "quick_race_setup", {"off", "on"}, {"OFF", "ON"}},
+    /* left and right as the rear view shows them while looking back (camera.c; issue #30) */
+    {"MV_ENH_REARSOUND", "rear_view_sound", {"original", "view"}, {"ORIGINAL", "WITH VIEW"}},
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
 };
 static uint32_t texts[48];              /* program-memory buffers for the shown text */
@@ -132,7 +134,7 @@ static uint32_t texts[48];              /* program-memory buffers for the shown 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_INFO2, NSETTINGS };
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_REARSOUND, S_INFO2, NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
 /* What each code sets (the handler at 0x475c01 compares the typed text with codes.cfg's list
@@ -329,6 +331,10 @@ static uint32_t setting_text(int i)
         char t[48];
         snprintf(t, sizeof t, "%d FPS (SCREEN)", frame_limit_screen());
         show(i, t);
+    } else if (i == S_FRAMELIMIT && current(i) == 0 && atoi(option_str("frame_limit", "off")) >= 10) {
+        char t[48];                                  /* some other rate from options.txt (under 10: off [verified: main.c]) */
+        snprintf(t, sizeof t, "%d FPS", atoi(option_str("frame_limit", "off")));
+        show(i, t);
     } else {
         show(i, settings[i].shown[current(i)]);
     }
@@ -347,7 +353,7 @@ static void setting_step(CPU *c, int i, int dir)
         return;                                 /* the game saves its own mode */
     } else if ((i == S_SHADOWS || i == S_AO || i == S_REFL || i == S_HEADLIGHTS) && !shadows_available()) {
         return;
-    } else if (i == S_RSCALE && current(S_AA) != 2 && current(S_AA) != 3) {
+    } else if (i == S_RSCALE && current(S_AA) < 2) {          /* (FSR, DLSS and TAA scale: as setting_text) */
         return;
     } else if (i == S_SMOKE && !smoke_available()) {
         return;
@@ -365,7 +371,8 @@ static void setting_step(CPU *c, int i, int dir)
             return;
         }
         option_set(s->key, s->values[k]);
-        if (i >= S_C_CARS)
+        if (i >= S_C_CARS && i <= S_C_SIZE)     /* (the CHEATS page's only: the game's typed codes set the same
+                                                   variables [verified: decompile], and stay through the others) */
             cheats_apply(c, 1);
     }
     options_save();
@@ -380,7 +387,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -392,7 +399,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_27, next_27, prev_27}, {get_28, next_28, prev_28}, {get_29, next_29, prev_29}, {get_30, next_30, prev_30},
     {get_31, next_31, prev_31}, {get_32, next_32, prev_32}, {get_33, next_33, prev_33}, {get_34, next_34, prev_34},
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
-    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}};
+    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -558,6 +565,7 @@ static const char page[] =
     "\tmp \"RUMBLE\" /select MV_ENH_RUMBLE\n"
     "\tmp \"BUTTON PROMPTS\" /select MV_ENH_PROMPTS\n"
     "\tmp \"CONTROL HINTS\" /select MV_ENH_HINTS\n"
+    "\tmp \"REAR VIEW SOUND\" /select MV_ENH_REARSOUND\n"
     "\tmp \"FONT\" /select MV_ENH_FONT\n"
     "\tmp \"INTRO VIDEOS\" /select MV_ENH_VIDEOS\n"
     "\tmp \"FAN CARS & MAPS *\" /select MV_ENH_MODS\n"
@@ -569,7 +577,7 @@ static const char page[] =
     "\tmp \"BACK\" [ENTER: MA_BACK]\n"
     "\tblock state in\n\t\t{\n\t\tpos 100 -76\n\t\t}\n"
     "\tblock state out\n\t\t{\n\t\tpos 150 -76\n\t\t}\n"
-    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 150\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 163\n"
     "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -83\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -83\n\t\t\t}\n\t}\n"
@@ -579,15 +587,15 @@ static const char page[] =
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -92\n\t\t\t}\n\t}\n"
     "\tblock text setting\n\t{\n\t\t\tpos -83 -76\n\t\t\tfont text 4\n"
     "\t\t\ttext \"$MV_ENH_RUMBLE\"\n\t\t\ttext \"$MV_ENH_PROMPTS\"\n\t\t\ttext \"$MV_ENH_HINTS\"\n"
-    "\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
+    "\t\t\ttext \"$MV_ENH_REARSOUND\"\n\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
     "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n\t\t\ttext \"$MV_ENH_QRSETUP\"\n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n\t}\n"
     /* the note left of CHEATS and BACK (the settings' column is empty there) */
-    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 44\n\t\t\tfont text 11\n"
+    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 56\n\t\t\tfont text 11\n"
     "\t\t\ttext \"* the next time the game starts\"\n"
-    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n"
-    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 44\n\t\t\t}\n\t}\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 56\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 56\n\t\t\t}\n\t}\n"
     "}\n\n"
     /* MORE VIDEO OPTIONS (from VIDEO OPTIONS): the screen, and what the 3D world looks like past the
        game's own lines */
@@ -835,17 +843,17 @@ static int setup_reset_hook(CPU *c)
 #define SETUP_CAR       0x1bf3958u      /* the menus' car's name */
 static int preview_load_hook(CPU *c)
 {
+    /* the car the buffer's setup was made for: the menus write the new car's name before they load it, so the name
+       itself can't tell a change (a setup went on to the next car with the first one's values, issue #32) */
+    static char of[64];
     uint8_t buf[SETUP_LEN];
     char car[64];
     for (uint32_t i = 0; i < SETUP_LEN; i++) buf[i] = R8(SETUP_BUF + i);
     for (uint32_t i = 0; i < sizeof car; i++) car[i] = (char)R8(SETUP_CAR + i);
-    car[sizeof car - 1] = 0;
+    car[19] = 0;                        /* (the name's room: 20 bytes, the setup after it) */
     F_0046ef80_orig(c);
-    int same = 1;
-    for (uint32_t i = 0; i < sizeof car && same; i++) {
-        same = (char)R8(SETUP_CAR + i) == car[i];
-        if (!car[i]) break;
-    }
+    int same = *car && !strcasecmp(car, of);
+    snprintf(of, sizeof of, "%s", car);
     if (same && R32(SETUP_BUF) == 0 && (buf[0] | buf[1] | buf[2] | buf[3]))
         for (uint32_t i = 0; i < SETUP_LEN; i++) W8(SETUP_BUF + i, buf[i]);
     return 1;
@@ -921,7 +929,7 @@ static char *patch_menu(const char *in)
     return car_view(quick_race_setup(merged_words(out)));
 }
 
-/* The pause menu during a race, laid out as the main menu's (Ant, 2026-10-19: "the in-game options
+/* The pause menu during a race, laid out as the main menu's (the author, 2026-10-19: "the in-game options
    menu seems to be buggy with what video options work and how they're structured"): VIDEO OPTIONS
    (the game's lines, the merged ones going on into ours) ends in MORE VIDEO OPTIONS, the main
    menu's page of that name with what can change mid-race (all of it but COLOUR DEPTH), in its
@@ -964,10 +972,11 @@ static const char page_ingame[] =
                 "\tmp \"RUMBLE\" /select MV_ENH_RUMBLE\n"
                 "\tmp \"BUTTON PROMPTS\" /select MV_ENH_PROMPTS\n"
                 "\tmp \"CONTROL HINTS\" /select MV_ENH_HINTS\n"
+                "\tmp \"REAR VIEW SOUND\" /select MV_ENH_REARSOUND\n"
                 "\tmp \"FONT\" /select MV_ENH_FONT\n",
                 "\t\ttext \"$MV_ENH_RUMBLE\"\n\t\ttext \"$MV_ENH_PROMPTS\"\n\t\ttext \"$MV_ENH_HINTS\"\n"
-                "\t\ttext \"$MV_ENH_FONT\"\n",
-                "57");
+                "\t\ttext \"$MV_ENH_REARSOUND\"\n\t\ttext \"$MV_ENH_FONT\"\n",
+                "69");
 
 static char *patch_ingame(const char *in)
 {
@@ -1117,7 +1126,7 @@ static int hook_open(CPU *c)
 /* MA_WHEEL_TO_2 (0x47cd50): the main menu's wheel turned to MULTI PLAYER. The game's own turns
    it there only with network connection types to offer (0x1ca6ba0, DirectPlay's count, none
    here): else it skips that stop, from SINGLE PLAYER's to OPTIONS' and back, while the highlight
-   does not, so the wheel was a stop off past MULTI PLAYER (Ant: "the menu wheel doesn't spin
+   does not, so the wheel was a stop off past MULTI PLAYER (the author: "the menu wheel doesn't spin
    with the options properly"). Ours turns it there always, as the game does with one. */
 METHOD(wheel_to_multi, 0)
 {
@@ -1129,7 +1138,7 @@ METHOD(wheel_to_multi, 0)
    pose (the block's +0x320: +0x8c its turn, radians, +0x94 its roll) plus its spin to the stop
    chosen. On a 4:3 screen its left side is off the screen's edge and the stop's name is the one
    on its right, by the menu; widescreen widens its camera round the middle, so all of it shows,
-   with the next stop's name the biggest (Ant: "use rotation to change which text is closest to
+   with the next stop's name the biggest (the author: "use rotation to change which text is closest to
    the user, maybe center it on the bottom"). With the view widened it is rolled WHEEL_TURN on,
    so the chosen stop's name sits at its bottom, for that call only (the menu's own pose is left
    as it was). */

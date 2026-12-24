@@ -84,7 +84,7 @@ const char *port_option_help(const char *key)
         {"textures", "textures: original or smooth (trilinear and anisotropic filtering on the 3D world)"},
         {"videos", "videos: on or off (the intro videos)"},
         {"mods", "mods: on or off (the fan cars and maps listed in mods.txt; at the next start)"},
-        {"render_scale", "render_scale: native, quality, balanced, performance or auto (with FSR or DLSS the 3D world is drawn "
+        {"render_scale", "render_scale: native, quality, balanced, performance or auto (with FSR, DLSS or TAA the 3D world is drawn "
                          "smaller and upscaled; auto picks the size that keeps the frame rate: frame_limit's, else the screen's)"},
         {"headlights", "headlights: off, on (on night maps the cars' beams light the road ahead, with shadows; needs ray "
                        "tracing) or volumetric (the beams seen in the air too, and in smoke and dust)"},

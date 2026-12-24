@@ -31,6 +31,8 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   round the car with the right stick, keeping it in the middle; helicopter 1 (F5) and the external
   view (F7) turn all the way round and swing back behind the car a second after you let go
   (`camera_deadzone`, percent, default 15, for a drifting stick)
+- REAR VIEW SOUND: left and right as you see them while you look back, for the in-car and chase cameras
+  (the original keeps them as if you looked ahead)
 - On fast screens the race HUD's checkpoint panel flashes at its 60 fps pace (`hud_fps`, 30 steps a
   second), no longer non-stop while the arrow points at the flag carrier (`hud_flag_flash = on` for
   the original), and `menu_fps` (off) can hold the menus to a frame rate such as 60 outside a race; 0 for either gives the
@@ -68,10 +70,9 @@ download offers to fetch them.
 
 Only these two computers so far:
 
-- **Linux:** GPD Win Max 2 (2025) handheld laptop: AMD Ryzen AI 9 HX 370 with Radeon 890M
-  graphics, 32 GB RAM; Ubuntu 26.04.1 LTS, Linux 7.0, KDE Plasma 6.6 (Wayland), Mesa 26.2.3
+- **Linux:** handheld laptop with an AMD processor and its built-in Radeon graphics, 32 GB RAM; Ubuntu 26.04.1 LTS, Linux 7.0, KDE Plasma 6.6 (Wayland), Mesa 26.2.3
   (RADV). Played at 2560x1440. The Linux AppImage has been tested here only.
-- **Windows:** desktop PC: AMD Ryzen 7 5800X3D, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
+- **Windows:** desktop PC: AMD Ryzen 7, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
   display; Windows 11 Pro 25H2 (build 26200). The Windows download has been tested here only.
 
 ## Layout

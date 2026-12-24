@@ -11,6 +11,7 @@
    shape in the middle. Off by default: the game's memory then never changes. */
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 #include <strings.h>
 #include "runtime.h"
 #include "options.h"
@@ -91,8 +92,35 @@ WRAP(race_frame_hook, ws_race_depth, F_004661c0)
    issue #14: their pictures stopped short of the glass's outer part) */
 WRAP(incar_mirrors_hook, ws_projected_view_depth, F_0041cb20)
 WRAP(replay_frame_hook, ws_race_depth, F_00466a90)    /* (a replay's frame: its HUD as a race's) */
-WRAP(race_dashboard_hook, ws_hud_depth, F_00462c10)
+/* The dashboard's wheel diagram (damage): its box from data\dials.cfg's last line (x y width height at 0x4c5e3c). The
+   game's own line puts it 2 pixels of 640 left of the middle of the frame drawn for it; GOG's widescreen patch brings a
+   dials.cfg with it in the middle (issue #34). Only the game's own line is changed, not a player's dials.cfg [verified:
+   the frame's inner edges and the diagram's in tools/dev/bigmap.sh's 4:3 picture] */
+#define DIAL_DAMAGE 0x4c5e3cu
+static int race_dashboard_hook(CPU *c)
+{
+    static const float own[4] = {0.91f, 0.643f, 0.08f, 0.13f}, x = 0.9188f;
+    if (!memcmp(gptr(DIAL_DAMAGE), own, sizeof own))
+        memcpy(gptr(DIAL_DAMAGE), &x, sizeof x);
+    ws_hud_depth++;
+    F_00462c10_orig(c);
+    ws_hud_depth--;
+    return 1;
+}
 WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
+/* 0x45fb00(x, z, turn, x0, y0, x1, y1, range, colour, size): a map and the marks on it. The big map is one picture over
+   the middle (0x463bd0, size 1; the small map's is a quarter of its option): its marks stay on it instead of going to
+   the screen's edge as pieces of the HUD, where a car alone on the map (Free Roam) was marked a sixth of the 4:3 picture
+   too far left or right at 16:9; other marks, gates or cars on both halves, held the group in the middle (issue #33)
+   [verified: tools/dev/bigmap.sh, MODES=p0 MAP=utah] */
+static int race_map_hook(CPU *c)
+{
+    int big = R32(c->esp + 4 + 9 * 4) == 0x3f800000u && R32(c->esp + 4) == 0x80000000u;
+    ws_menu_depth += big;
+    F_0045fb00_orig(c);
+    ws_menu_depth -= big;
+    return 1;
+}
 /* A menu drawn in a race frame keeps its 4:3 layout (the pause menu, centred), except in a replay
    (race mode 2): its controls (PLAY/PAUSE ... EXIT) sit at the 4:3 picture's left side, and go with
    the HUD to the screen's edge (issue #9: "the replay HUD stays 4:3") */
@@ -123,6 +151,7 @@ void widescreen_init(void)
         hook_replay_frame = replay_frame_hook;
         hook_race_dashboard = race_dashboard_hook;
         hook_race_hud = race_hud_hook;
+        hook_race_map = race_map_hook;
         hook_menu_draw = menu_draw_hook;
         hook_menu_anim = menu_anim_hook;
     }

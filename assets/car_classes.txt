@@ -1,5 +1,5 @@
 # 1NSANE native: car classes and measured numbers (DESIGN.md point 8). Made by
-# tools/car_classes.py from the class proposal Ant approved on 2026-10-18. A car not listed
+# tools/car_classes.py from the class proposal the author approved on 2026-10-18. A car not listed
 # keeps its own .vht letter. A car_classes.txt in the user folder (the same lines) adds or
 # overrides entries; its car lines may leave out the numbers.
 #
@@ -382,7 +382,7 @@ car silvy4    p  177  3.6  1.4  3.70   # 1993 Chevrolet Silverado 4x4; pickup ->
 car sixie     e  149  5.0  1.8  3.75   # Heavy Metal 6x6; truck -> TRUCKS; quicker than the stock TRUCKS cars (top 149 km/h vs at most 137, 0-50 1.8s vs the quickest stock 2.7s): FAST TRUCKS
 car skate     o  101 14.8  4.8  3.50   # Skateboard ("Sk8r-Dude"); odd -> ODDITIES
 car skool     v  157  6.9  2.7  1.65   # 4x4 school bus; van -> VANS & BUSES
-car skullc    v  172  5.8  2.3  1.90   # Skullcrusher (Carmageddon 2 armoured battle van, 6 wheels); van -> VANS & BUSES (Ant 2026-10-19: an armoured battle van on 0.48 m tyres, not a monster truck)
+car skullc    v  172  5.8  2.3  1.90   # Skullcrusher (Carmageddon 2 armoured battle van, 6 wheels); van -> VANS & BUSES (the author 2026-10-19: an armoured battle van on 0.48 m tyres, not a monster truck)
 car skyline   s  278  3.6  1.8  4.50   # Nissan Skyline R34 GT-T; sports -> SPORTS CARS
 car slamjim   c   60    -  2.3  4.00   # Suzuki Jimny lowrider; compact -> SPORTS; slower than every stock SPORTS car (60 km/h)
 car slinky    r  109  9.4  3.0  3.40   # Slinky (crawler); crawler -> ROCK CRAWLERS

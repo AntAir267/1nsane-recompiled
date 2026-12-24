@@ -69,12 +69,16 @@ all: build/1nsane$(EXE)
 
 # AntiStatic changes this game needs before the toolkit releases them (patches/antistatic, its README):
 # applied to the pinned copy once (a patch already in it is left alone); deleted when the game moves to
-# a release that has them
+# a release that has them. (patch, not git: a release builds in a copy without the toolkit's git folder)
 AS_PATCHES = $(abspath $(wildcard patches/antistatic/*.patch))
-build/obj/as-patches.stamp: $(AS_PATCHES) | build/obj
-	for p in $(AS_PATCHES); do git -C $(ANTISTATIC) apply --reverse --check $$p 2>/dev/null || \
-	  git -C $(ANTISTATIC) apply $$p || exit 1; done
-	touch $@
+.PHONY: as-patches-look
+as-patches-look: ;
+# (looked at in every make, not only when a patch is newer: a farm PC's sync puts the toolkit's own files back. The
+# stamp moves only when a patch went in, so nothing is rebuilt otherwise.)
+build/obj/as-patches.stamp: $(AS_PATCHES) as-patches-look | build/obj
+	@for p in $(AS_PATCHES); do patch -d $(ANTISTATIC) -p1 -R -f -s --dry-run -i $$p >/dev/null 2>&1 || \
+	  { patch -d $(ANTISTATIC) -p1 -N -f -s --no-backup-if-mismatch -r - -i $$p && touch $@ && echo "toolkit patch in: $$(basename $$p)"; } || exit 1; done
+	@[ -e $@ ] || touch $@
 
 # (the translator rewrites only the files that change and touches gen/.translated at the end of every
 # run: that stamp is the rule's target, so an unchanged translation isn't redone at every make)
@@ -87,7 +91,7 @@ gen/files.mk: gen/.translated
 build/obj/gen_%.o: gen/%.c gen/funcs.h $(wildcard $(AS_RT)/cpu/*.h) runtime/port.h | build/obj
 	$(CC) $(CFLAGS_GEN) -c $< -o $@
 
-build/obj/rt_%.o: runtime/%.c runtime/*.h $(AS_H) gen/funcs.h | build/obj
+build/obj/rt_%.o: runtime/%.c runtime/*.h $(AS_H) gen/funcs.h build/obj/as-patches.stamp | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
 
 build/obj/as_%.o: %.c runtime/port.h $(AS_H) gen/funcs.h build/obj/as-patches.stamp | build/obj
