@@ -23,6 +23,14 @@
    where the original and older versions never read: the player's number, the setup's 0x38 bytes, a
    version and "1NSU". A file without it is played as FACTORY, what most of them are.
 
+   4. A knock with a point nobody set. When a round object (a loose wheel, a piece of debris) touches a box
+   (a crate, a car), 0x487a70 passes on "where they met" from three words of its stack frame it never
+   writes [verified: disassembly, 0x487fba and 0x487fea], so the box is pushed and turned by what earlier calls
+   left there. Mostly the same in a race and its replay; when not, the box moves a little otherwise, and a few
+   thousand ticks later a car can too [verified: a race recorded tick by tick against its replay]. Here
+   the words are 0 in a race and in its replay. Such a race's file says so ("1NSP" before the setup's
+   bytes); a file without it is played with the words as they come, as it was recorded.
+
    INSANE_REPLAY_OLD=1 (tests): all as shipped. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +64,8 @@
 #define F_MESSAGE       0x4a53f0u       /* (text): a message box, the game goes on */
 
 #define TAG_LEN         (1 + SETUP_LEN + 1 + 4)
+static const char point_mark[4] = {'1', 'N', 'S', 'P'};         /* (4), before the setup's bytes */
+static int point_set = 1;               /* (4) this race's or replay's knocks have the point set */
 static const uint8_t tag_end[5] = {1, '1', 'N', 'S', 'U'};      /* version, mark: the file's last bytes */
 
 /* ------------------------------------------------------------------ reading on (1) */
@@ -91,7 +101,7 @@ static int replay_end_hook(CPU *c)
     memcpy(tag + 1 + SETUP_LEN, tag_end, sizeof tag_end);
     char host[2048];
     FILE *f = path_to_host(gstr(RPL_LAST), host, sizeof host, 0) ? fopen(host, "ab") : NULL;
-    int ok = f && fwrite(tag, 1, sizeof tag, f) == sizeof tag;
+    int ok = f && fwrite(point_mark, 1, sizeof point_mark, f) == sizeof point_mark && fwrite(tag, 1, sizeof tag, f) == sizeof tag;
     if (f && fclose(f))
         ok = 0;
     if (!ok)
@@ -99,22 +109,35 @@ static int replay_end_hook(CPU *c)
     return 1;
 }
 
-static int read_tag(const char *name, uint8_t *tag)
+static int read_tag(const char *name, uint8_t *tag, int *point)
 {
+    char mark[sizeof point_mark];
     char host[2048];
     FILE *f = path_to_host(name, host, sizeof host, 0) ? fopen(host, "rb") : NULL;
     if (!f)
         return 0;
     int ok = !fseek(f, -(long)TAG_LEN, SEEK_END) && fread(tag, 1, TAG_LEN, f) == TAG_LEN &&
              !memcmp(tag + 1 + SETUP_LEN, tag_end, sizeof tag_end);
+    *point = ok && !fseek(f, -(long)(TAG_LEN + sizeof mark), SEEK_END) && fread(mark, 1, sizeof mark, f) == sizeof mark &&
+             !memcmp(mark, point_mark, sizeof mark);
     fclose(f);
     return ok;
+}
+
+/* 0x487a70(round object, box, ...): (4) */
+static int round_box_hook(CPU *c)
+{
+    if (point_set)
+        for (uint32_t a = 12; a; a -= 4)        /* its frame's last three words, just under the return address */
+            W32(c->esp - a, 0);
+    return 0;
 }
 
 /* 0x44cc30: a race's file is made, or a replay's opened and its header read (before its cars load) */
 static int replay_open_hook(CPU *c)
 {
     F_0044cc30_orig(c);
+    point_set = 1;
     if (R32(GAME_RACE_MODE) != 2 || !R32(RPL_FILE))
         return 1;
     all_read = R32(RPL_AT) - R32(RPL_BUF) + R32(RPL_COUNT) < RPL_ROOM;
@@ -126,7 +149,7 @@ static int replay_open_hook(CPU *c)
             if (type == 1 || type == 4)
                 W32(rec + PART_SETUP, 0);
         }
-    if (read_tag(gstr(RPL_PLAYED), tag) && tag[0] < n && tag[0] < 16)
+    if (read_tag(gstr(RPL_PLAYED), tag, &point_set) && tag[0] < n && tag[0] < 16)
         memcpy(gptr(GAME_PARTICIPANTS + PART_SIZE * tag[0] + PART_SETUP), tag + 1, SETUP_LEN);
     return 1;
 }
@@ -234,6 +257,7 @@ static void replays_init(void)
     hook_replay_open = replay_open_hook;
     hook_replay_end = replay_end_hook;
     hook_replay_play = replay_play_hook;
+    hook_round_box = round_box_hook;
 }
 
 /* the toolkit's call at the end of each presented frame: the hooks are set at the first (the menus'),

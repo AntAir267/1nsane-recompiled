@@ -68,12 +68,14 @@ download offers to fetch them.
 
 ## Tested on
 
-Only these two computers so far:
+Mostly on these two computers:
 
 - **Linux:** handheld laptop with an AMD processor and its built-in Radeon graphics, 32 GB RAM; Ubuntu 26.04.1 LTS, Linux 7.0, KDE Plasma 6.6 (Wayland), Mesa 26.2.3
-  (RADV). Played at 2560x1440. The Linux AppImage has been tested here only.
+  (RADV). Played at 2560x1440. The finished Linux AppImage has also been tested
+  on a PC with an NVIDIA GeForce RTX 4070 and on clean Ubuntu 20.04 and 24.04.
 - **Windows:** desktop PC: AMD Ryzen 7, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
-  display; Windows 11 Pro 25H2 (build 26200). The Windows download has been tested here only.
+  display; Windows 11 Pro 25H2 (build 26200). The finished Windows download (0.3.1) has been
+  tested on another desktop PC: NVIDIA GeForce RTX 3060, Windows 11.
 
 ## Layout
 

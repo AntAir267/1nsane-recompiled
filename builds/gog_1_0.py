@@ -105,6 +105,7 @@ HOOKS = {
     0x44d070: 'replay_read',
     0x441c10: 'replay_end',
     0x478210: 'replay_play',
+    0x487a70: 'round_box',      # (round object, box, ...): their touch (replays.c: its point was never set)
     0x466a90: 'replay_frame',   # draws a replay's frame: the world, the dashboard, the replay's controls (widescreen.c)
     0x462c10: 'race_dashboard', # the speedometer cluster (bottom right)
     0x463bd0: 'race_hud',       # minimap, opponent table, checkpoint panel, lap counter
