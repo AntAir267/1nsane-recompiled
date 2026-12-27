@@ -1,0 +1,106 @@
+diff --git a/runtime/win32/win.c b/runtime/win32/win.c
+index bf6e4c5..29a16f0 100644
+--- a/runtime/win32/win.c
++++ b/runtime/win32/win.c
+@@ -387,11 +387,17 @@ static int points(int px)
+ static int game_w, game_h;
+ void host_game_size(int *w, int *h) { *w = game_w; *h = game_h; }
+ 
++static int mode_sized, mode_w, mode_h;          /* the window's size as last set by the game (host_display_mode), and when */
++static Uint64 mode_at;
+ void host_window_resize(int w, int h)
+ {
+     if (w > 0 && h > 0) game_w = w, game_h = h;
+-    if (window && !fullscreen && w > 0 && h > 0)
++    if (window && !fullscreen && w > 0 && h > 0 && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED)) {
+         SDL_SetWindowSize(window, points(w), points(h));
++        mode_w = points(w);
++        mode_h = points(h);
++        mode_at = SDL_GetTicks();
++    }
+ }
+ 
+ void host_window_title(const char *title)
+@@ -573,6 +579,31 @@ void win_options(void)
+     }
+ }
+ 
++#ifndef PORT_DEFAULT_RESOLUTION
++#define PORT_DEFAULT_RESOLUTION "original"      /* (as runtime/d3d7/vk.c) */
++#endif
++/* THE PLAYER'S OWN WINDOW (from 1nsane-native): maximized or resized by the player it stays so when the game changes its
++   mode (menus and races often have modes of their own, and each change undid it). Maximized is kept for the next start
++   too: options.txt window_maximized. */
++/* our own change has arrived (never in --test runs, which size the window at every mode, whatever the clock says) */
++static int mode_settled(void) { return !deterministic && mode_sized && SDL_GetTicks() - mode_at >= 1000; }
++
++static int state_changed;                       /* maximized or brought back: looked at once our own change has arrived */
++static void window_state(void)
++{
++    if (!state_changed || !mode_settled())
++        return;
++    state_changed = 0;
++    if (!window || fullscreen || (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)))
++        return;
++    int now = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
++    if (now == option_bool("window_maximized", 0))
++        return;
++    LOG(LOG_WIN, "the window is %s by the player", now ? "maximized" : "restored");
++    option_set("window_maximized", now ? "on" : "off");
++    options_save();
++}
++
+ void host_display_mode(int w, int h)
+ {
+     LOG(LOG_WIN, "display mode %dx%d", w, h);
+@@ -590,13 +621,31 @@ void host_display_mode(int w, int h)
+     int k = 1;
+     while ((k + 1) * w <= dw * 9 / 10 && (k + 1) * h <= dh * 9 / 10)
+         k++;
+-    if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) {
++    int maxed = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0, keep = !deterministic && option_bool("window_maximized", 0);
++    int ww = 0, wh = 0;
++    SDL_GetWindowSize(window, &ww, &wh);
++    if (maxed && keep) {
++        mode_sized = 1;
++        return;
++    }
++    /* (resolution = native: the picture has the window's size whatever the mode, so that is set once) */
++    if (!deterministic && mode_sized && !strcasecmp(option_str("resolution", PORT_DEFAULT_RESOLUTION), "native"))
++        return;
++    if (mode_settled() && (maxed || abs(ww - mode_w) > 2 || abs(wh - mode_h) > 2))
++        return;
++    if (maxed) {
+         if (w == dw && h == dh)
+             return;                     /* the desktop size: stays maximized */
+         SDL_RestoreWindow(window);
+     }
+-    SDL_SetWindowSize(window, points(k * w), points(k * h));
++    mode_w = points(k * w);
++    mode_h = points(k * h);
++    SDL_SetWindowSize(window, mode_w, mode_h);
+     SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++    if (keep)
++        SDL_MaximizeWindow(window);     /* (the size above is the one it comes back to) */
++    mode_sized = 1;
++    mode_at = SDL_GetTicks();
+ }
+ 
+ void host_cursor_visible(int visible)
+@@ -748,6 +797,8 @@ void host_pump(void)
+                 raw_mouse(0, 0, -1, 0, (int)(e.wheel.y * 120));
+             }
+             break;
++        case SDL_EVENT_WINDOW_MAXIMIZED:
++        case SDL_EVENT_WINDOW_RESTORED: state_changed = 1; break;
+         case SDL_EVENT_WINDOW_FOCUS_GAINED:
+             input_focus(1);
+             post_message(0x001c, 1, 0);                     /* WM_ACTIVATEAPP */
+@@ -788,6 +839,7 @@ void host_pump(void)
+             break;
+         }
+     }
++    window_state();
+ }
+ 
+ void win_pump(void)

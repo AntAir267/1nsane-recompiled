@@ -105,7 +105,7 @@ cp build/nvngx_dlss.dll "$W/libarchive/libarchive-13.dll" "$W/7zip/7z.exe" "$W/f
 
 echo "== the translator: its Python files on python-build-standalone's Python with Capstone"
 TR=third_party/antistatic/translator
-cp $TR/*.py "$B/tools/"
+cp $TR/recomp.py $TR/codegen.py $TR/discover.py $TR/pe.py $TR/x86.py $TR/fpustack.py $TR/simd.py $TR/eh.py $TR/image.py "$B/tools/"   # (as linux.sh)
 cp -a "$W/python-win/python" "$B/python"
 rm -rf "$B/python/Lib/test" "$B/python/Lib/idlelib" "$B/python/Lib/tkinter" "$B/python/Lib/turtledemo" \
        "$B/python/Lib/ensurepip" "$B/python/tcl" "$B/python/include" "$B/python/libs"
@@ -169,6 +169,9 @@ echo "== the privacy audit (every file)"
 bash tools/release/audit.sh "$B" || { echo "windows.sh: the audit found this PC's names: no zip"; exit 1; }
 
 echo "== zip"
+# one old date on every file: a zip's dates carry no time zone, and Zig on Windows waits forever on a file dated ahead
+# of the PC's clock (a player further west, or a slow clock)
+find "$B" -exec touch -h -d 2020-01-01 {} +
 ZIP=1NSANE_Recompiled-$REL-windows-x86_64.zip
 rm -f "$OUT"/1NSANE_Recompiled-*windows-x86_64.zip
 (cd "$OUT" && python3 -c '

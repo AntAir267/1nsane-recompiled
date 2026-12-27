@@ -303,7 +303,7 @@ int headlights_describe(uint32_t obj, FILE *f)
    then, a car's lamps sat high all race. A day race works them out when the lights are switched on, settled.
    Now worked out again while the records move from one frame to the next, and kept once they hold still (fixed);
    not after that, as damage and suspension move them a little all race) */
-static struct { uint32_t ph, npts; char name[20]; float at[4], sig; int fixed; double since; } noses[16];   /* at[3]: its lamps either side of it */
+static struct { uint32_t ph, npts; char name[20]; float at[4], sig; int fixed; double first, since; } noses[16];   /* at[3]: its lamps either side of it */
 
 static float lamp_sig(uint32_t ph)
 {
@@ -461,6 +461,11 @@ static const float *table_find(const char *name)
    their lamps where the .vht puts them all race, while tests at a step a frame had them right (issue #2) [verified:
    tools/dev/fastlamps.sh, vw2 at 240 and 60 frames a second] */
 #define LAMP_STILL 60.0
+/* ... and not before this long (ms) after the car is first seen, worked out anew each frame until then: its body's vertices
+   take their places over the first steps too. In PRACTICE they are far off on the first frame (a body from y -177): the
+   lamp lines looked off the body, and the guess by its shape, near the ground, was kept, as the lamp records already lay
+   still (80T's picture in issue #2) [verified: ignisev, night, 240 and 60 frames a second] */
+#define LAMP_FIRST 1000.0
 #define LAMP_MOVED 6.0f         /* ... and how far (their coordinates' sum, a lamp) shows it was kept too early */
 static const float *nose(uint32_t obj, uint32_t ph, int car)
 {
@@ -469,7 +474,7 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
     for (uint32_t i = 0; i < sizeof name; i++)
         name[i] = (char)R8(PLAYER_BLOCKS - 0xb8u + 0x60u + 0x4d8u * (uint32_t)car + i);
     name[sizeof name - 1] = 0;
-    int slot = -1;
+    int slot = -1, again = 0, still = 0;
     float sig = lamp_sig(ph);
     for (int i = 0; i < 16; i++)
         if (noses[i].ph == ph && noses[i].npts == n && !strcmp(noses[i].name, name)) {
@@ -479,11 +484,10 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
             if (noses[i].fixed) {
                 if (moved < LAMP_MOVED)
                     return noses[i].at; /* (damage and suspension move them a little) */
-            } else if (moved < 0.5f) {
-                noses[i].fixed = now_ms() - noses[i].since >= LAMP_STILL;   /* (settled: kept, as a day race's are) */
-                return noses[i].at;
             }
             slot = i;                   /* (gliding into place, or settled too early: worked out again) */
+            again = !noses[i].fixed;
+            still = moved < 0.5f;
             break;
         }
     for (int i = 0; i < 16 && slot < 0; i++)
@@ -495,7 +499,10 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
     memcpy(noses[slot].name, name, sizeof name);
     const float *t = table_find(name);
     noses[slot].fixed = t ? 2 : 0;      /* (the table's place doesn't move with the records) */
-    noses[slot].since = now_ms();
+    float was[4];
+    memcpy(was, noses[slot].at, sizeof was);
+    if (!again)
+        noses[slot].first = noses[slot].since = now_ms();
     if (t) {
         noses[slot].ph = ph;
         noses[slot].npts = n;
@@ -530,7 +537,7 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
     noses[slot].at[1] = y;
     noses[slot].at[2] = lo[2] - 8.0f;
     noses[slot].at[3] = 0.62f * 0.5f * (hi[0] - lo[0]);   /* (its two lamps, near its front corners) */
-    if (logon)
+    if (logon && !again)
         LOG(LOG_ALWAYS, "headlights: car %d: %u points, x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f: its lamp at %.0f %.0f %.0f",
             car, n, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], noses[slot].at[0], noses[slot].at[1], noses[slot].at[2]);
     /* its own lamps if they are on its body, else on its body as its shape says (above) */
@@ -551,7 +558,13 @@ static const float *nose(uint32_t obj, uint32_t ph, int car)
         memcpy(noses[slot].at, lamp, sizeof lamp);
         src = "its .vht's lamps (no body to check them on)";
     }
-    if (logon)
+    for (int k = 0; k < 4; k++)
+        still &= fabsf(noses[slot].at[k] - was[k]) < 0.5f;
+    if (again && !still)
+        noses[slot].since = now_ms();
+    if (still && now_ms() - noses[slot].since >= LAMP_STILL && now_ms() - noses[slot].first >= LAMP_FIRST)
+        noses[slot].fixed = 1;          /* (settled: kept, as a day race's are) */
+    if (logon && (!still || noses[slot].fixed))
         LOG(LOG_ALWAYS, "headlights: car %d (%s): lamps from %s: at %.0f %.0f %.0f, either side %.0f (body %d vertices)",
             car, name, src, noses[slot].at[0], noses[slot].at[1], noses[slot].at[2], noses[slot].at[3], nbody);
     return noses[slot].at;

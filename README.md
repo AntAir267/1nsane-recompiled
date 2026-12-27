@@ -75,7 +75,8 @@ Mostly on these two computers:
   on a PC with an NVIDIA GeForce RTX 4070 and on clean Ubuntu 20.04 and 24.04.
 - **Windows:** desktop PC: AMD Ryzen 7, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
   display; Windows 11 Pro 25H2 (build 26200). The finished Windows download (0.3.1) has been
-  tested on another desktop PC: NVIDIA GeForce RTX 3060, Windows 11.
+  tested on another desktop PC: NVIDIA GeForce RTX 3060, Windows 11. The Windows version of 0.3.2
+  hasn't been tested at all yet.
 
 ## Layout
 

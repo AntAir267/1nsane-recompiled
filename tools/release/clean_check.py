@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """clean_check.py APPIMAGE OUT [ANTTOOLS]: the finished Linux download on a clean Ubuntu (clean.toml), by AntTools'
-release/clean_test.py. Needs podman and AntTools (default ~/DevWork/AntTools). Prints its report; exit 1 on a failure."""
+release/clean_test.py. Needs podman and AntTools (default: the folder AntTools beside this project's). Prints its report; exit 1 on a failure."""
 import os, re, subprocess, sys, tomllib
 here = os.path.dirname(os.path.abspath(__file__))
 app, out = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
-tools = os.path.expanduser(sys.argv[3] if len(sys.argv) > 3 else '~/DevWork/AntTools')
+tools = os.path.abspath(sys.argv[3]) if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(here))), 'AntTools')
 sys.path.insert(0, os.path.join(tools, 'release'))
 import clean_test
 cfg = tomllib.load(open(os.path.join(here, 'clean.toml'), 'rb'))
@@ -41,7 +41,9 @@ def old_loader():
 
 
 try:
-    clean_test.run(app, cfg, os.path.dirname(os.path.dirname(here)), None, report, out)
+    zig = os.path.join(os.path.dirname(os.path.dirname(here)), 'third_party', 'zig-x86_64-linux-0.17.0', 'zig')
+    clean_test.run(app, cfg, os.path.dirname(os.path.dirname(here)), None, report, out,
+                   zig=zig if os.path.exists(zig) else None)     # (for a PC without podman's catatonit)
     old_loader()
     report.append('clean check: PASS')
     ok = True

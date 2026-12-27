@@ -94,14 +94,15 @@ WRAP(incar_mirrors_hook, ws_projected_view_depth, F_0041cb20)
 WRAP(replay_frame_hook, ws_race_depth, F_00466a90)    /* (a replay's frame: its HUD as a race's) */
 /* The dashboard's wheel diagram (damage): its box from data\dials.cfg's last line (x y width height at 0x4c5e3c). The
    game's own line puts it 2 pixels of 640 left of the middle of the frame drawn for it; GOG's widescreen patch brings a
-   dials.cfg with it in the middle (issue #34). Only the game's own line is changed, not a player's dials.cfg [verified:
+   dials.cfg with it in the middle (issue #34). 80T then drew it as the original's looks: its left side 4 pixels of
+   1080 further left, its bottom 3 higher, so 1.157 times as wide and 0.943 as high (their picture in #34). Only the game's own line is changed, not a player's dials.cfg [verified:
    the frame's inner edges and the diagram's in tools/dev/bigmap.sh's 4:3 picture] */
 #define DIAL_DAMAGE 0x4c5e3cu
 static int race_dashboard_hook(CPU *c)
 {
-    static const float own[4] = {0.91f, 0.643f, 0.08f, 0.13f}, x = 0.9188f;
+    static const float own[4] = {0.91f, 0.643f, 0.08f, 0.13f}, at[4] = {0.9112f, 0.6453f, 0.0926f, 0.1226f};
     if (!memcmp(gptr(DIAL_DAMAGE), own, sizeof own))
-        memcpy(gptr(DIAL_DAMAGE), &x, sizeof x);
+        memcpy(gptr(DIAL_DAMAGE), at, sizeof at);
     ws_hud_depth++;
     F_00462c10_orig(c);
     ws_hud_depth--;

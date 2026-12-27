@@ -30,9 +30,12 @@
 #include "font_1nsane_otf.h"
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #define EXE ".exe"
 #define TARGET "x86_64-windows-gnu"
 #else
+#include <sys/stat.h>
 #define EXE ""
 #define TARGET "x86_64-linux-gnu.2.31"
 #endif
@@ -78,6 +81,55 @@ static int exists(const char *p)
 {
     SDL_PathInfo i;
     return SDL_GetPathInfo(p, &i);
+}
+
+/* a link to somewhere else (on Windows a junction too), whether or not that is there. What it leads to is the player's own:
+   nothing there is deleted or written over. SDL_RemovePath removes the link alone. */
+static int is_link(const char *p)
+{
+#ifdef _WIN32
+    WIN32_FIND_DATAW fd;
+    wchar_t w[1024];
+    if (!MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024))
+        return 0;
+    HANDLE h = FindFirstFileW(w, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    FindClose(h);
+    return (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&     /* (OneDrive's files are reparse points, not links) */
+           (fd.dwReserved0 == IO_REPARSE_TAG_SYMLINK || fd.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
+#else
+    struct stat st;
+    return !lstat(p, &st) && S_ISLNK(st.st_mode);
+#endif
+}
+
+/* the folder a path really names, its links followed; 0 if it isn't there */
+static int real_folder(const char *p, char *out, size_t n)
+{
+#ifdef _WIN32
+    wchar_t w[1024], r[1024];
+    if (!MultiByteToWideChar(CP_UTF8, 0, p, -1, w, 1024))
+        return 0;
+    HANDLE h = CreateFileW(w, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return 0;
+    DWORD k = GetFinalPathNameByHandleW(h, r, 1024, FILE_NAME_NORMALIZED);
+    CloseHandle(h);
+    if (!k || k >= 1024)
+        return 0;
+    const wchar_t *from = r;                        /* "\\?\C:\..." as "C:\...", "\\?\UNC\pc\..." as "\\pc\..." */
+    if (!wcsncmp(r, L"\\\\?\\UNC\\", 8))
+        r[6] = L'\\', from = r + 6;
+    else if (!wcsncmp(r, L"\\\\?\\", 4))
+        from = r + 4;
+    return WideCharToMultiByte(CP_UTF8, 0, from, -1, out, (int)n, NULL, NULL) > 0;
+#else
+    char *r = realpath(p, NULL);
+    int ok = r && SDL_strlcpy(out, r, n) < n;
+    free(r);
+    return ok;
+#endif
 }
 
 static char *read_text(const char *p)
@@ -289,6 +341,42 @@ static int find_game(const char *root, char *out, size_t n)
     return f.found;
 }
 
+/* the first link on the way from root to root/rel, root itself included, into out; 0 if there is none */
+static int link_on_way(const char *root, const char *rel, char *out, size_t n)
+{
+    SDL_strlcpy(out, root, n);
+    if (is_link(out))
+        return 1;
+    while (*rel) {
+        size_t k = strcspn(rel, "/\\"), at = SDL_strlen(out);
+        SDL_snprintf(out + at, n - at, "/%.*s", (int)k, rel);
+        if (is_link(out))
+            return 1;
+        rel += k;
+        while (*rel == '/' || *rel == '\\')
+            rel++;
+    }
+    return 0;
+}
+
+/* The player may have linked game/, or something in it, to a game folder of their own. Where the GOG release's files are found
+   through the link it stays; where one isn't (a patched game, say) the link is removed, never what it leads to, and our own
+   copy takes its place. */
+static void unlink_wrong(const char *root)
+{
+    for (int i = 0; i < nmanifest; i++) {
+        char l[1024], p[1024], hex[65];
+        while (link_on_way(root, manifest[i].rel, l, sizeof l)) {
+            path(p, sizeof p, root, manifest[i].rel);
+            if (file_sha256(p, hex, NULL) && !SDL_strcmp(hex, manifest[i].sha))
+                break;
+            SDL_Log("%s is a link to other files than the GOG release's: they stay as they are, the link goes", l);
+            if (!SDL_RemovePath(l))
+                break;                  /* (the copy then fails, or finds the file right) */
+        }
+    }
+}
+
 /* checks the GOG release's files under src, then copies them into the user folder's game/ */
 static int check_and_copy(const char *src)
 {
@@ -298,15 +386,11 @@ static int check_and_copy(const char *src)
     }
     char dst_root[1024];
     path(dst_root, sizeof dst_root, user, "game");
-    int same = !SDL_strcmp(src, dst_root);
-#ifndef _WIN32
     /* (the same folder by another name, as a link: copying a file onto itself would empty it) */
-    char *a = realpath(src, NULL), *b = realpath(dst_root, NULL);
-    if (a && b && !strcmp(a, b))
-        same = 1;
-    free(a);
-    free(b);
-#endif
+    char a[1024], b[1024];
+    if (real_folder(src, a, sizeof a))
+        src = a;                        /* (game/ may be the link it was reached through) */
+    int same = !SDL_strcmp(src, dst_root) || (real_folder(dst_root, b, sizeof b) && !SDL_strcmp(src, b));
     for (int i = 0; i < nmanifest; i++) {
         char p[1024], hex[65];
         set_progress((double)i / nmanifest);
@@ -323,8 +407,17 @@ static int check_and_copy(const char *src)
             say("This isn't the GOG copy of 1NSANE", m);
             return 0;
         }
-        if (!same) {
-            char d[1024];
+    }
+    if (!same) {
+        unlink_wrong(dst_root);
+        for (int i = 0; i < nmanifest; i++) {
+            char p[1024], d[1024], l[1024];
+            if (link_on_way(dst_root, manifest[i].rel, l, sizeof l))
+                continue;               /* (what is there is right: unlink_wrong) */
+            if (!resolve_ci(src, manifest[i].rel, p, sizeof p)) {
+                say("Could not copy the game's files", manifest[i].rel);
+                return 0;
+            }
             path(d, sizeof d, dst_root, manifest[i].rel);
             char dir[1024];
             SDL_strlcpy(dir, d, sizeof dir);
@@ -333,6 +426,7 @@ static int check_and_copy(const char *src)
                 *slash = 0;
                 make_dirs(dir);
             }
+            SDL_RemovePath(d);          /* (a new file, not new contents: the old one may have a second name elsewhere) */
             if (!SDL_CopyFile(p, d)) {
                 say("Could not copy the game's files", SDL_GetError());
                 return 0;
@@ -348,9 +442,11 @@ static int check_and_copy(const char *src)
 
 static SDL_EnumerationResult remove_entry(void *ud, const char *dir, const char *name);
 
+/* a folder of ours and all in it; a link goes, what it leads to stays */
 static void remove_tree(const char *p)
 {
-    SDL_EnumerateDirectory(p, remove_entry, NULL);
+    if (!is_link(p))
+        SDL_EnumerateDirectory(p, remove_entry, NULL);
     SDL_RemovePath(p);
 }
 
@@ -700,6 +796,27 @@ static int old_pack_used(const char *mods_txt)
     return 1;
 }
 
+/* mods/, or its Cars or Maps, is a link: a folder of the player's own, where unpacking could write over their cars */
+static int mods_linked(const char *mods)
+{
+    char l[1024];
+    return link_on_way(mods, "Cars", l, sizeof l) || link_on_way(mods, "Maps", l, sizeof l);
+}
+
+/* mods.txt names this folder's Cars and Maps, and both are there */
+static int mods_listed(const char *mods, const char *mods_txt)
+{
+    static const char *const lines[][2] = {{"cars", "Cars"}, {"maps", "Maps"}};
+    for (int i = 0; i < 2; i++) {
+        char d[1100], l[1200];
+        SDL_snprintf(d, sizeof d, "%s/%s", mods, lines[i][1]);
+        SDL_snprintf(l, sizeof l, "%s %s", lines[i][0], d);
+        if (!exists(d) || !has_line(mods_txt, l))
+            return 0;
+    }
+    return 1;
+}
+
 static int fan_pack(void)
 {
     char p[1024];
@@ -711,14 +828,20 @@ static int fan_pack(void)
     }
     char mt[1024];
     path(mt, sizeof mt, user, "mods.txt");
+    char mods[1024];
+    path(mods, sizeof mods, user, "mods");
     char *now = read_text(mt);
-    int there = old_pack_used(now);
+    int there = old_pack_used(now), linked = 0;
+    if (!there && mods_linked(mods)) {
+        there = linked = mods_listed(mods, now);
+        path(mods, sizeof mods, user, "fan-pack");      /* (a folder of ours instead) */
+    }
     SDL_free(now);
     if (there) {                         /* (a second copy would list every car twice) */
         SDL_free(s);
         mods_on();
         set_progress(1);
-        say("The fan cars and maps are already there", "from the earlier setup's folder");
+        say("The fan cars and maps are already there", linked ? "in the folder your mods folder links to" : "from the earlier setup's folder");
         return 1;
     }
     PackFile files[16];
@@ -740,8 +863,10 @@ static int fan_pack(void)
     Sint64 total = 0, got = 0;
     for (int i = 0; i < nf; i++)
         total += files[i].size;
-    char mods[1024];
-    path(mods, sizeof mods, user, "mods");
+    if (mods_linked(mods)) {
+        say("Could not unpack the fan pack", "the folders mods and fan-pack are both links: nothing is written through them");
+        return 0;
+    }
     make_dirs(mods);
     for (int i = 0; i < nf; i++) {
         char dst[1024], url[1024], m[256], done[1024], hex[65], dir[1024];
