@@ -1,8 +1,16 @@
 diff --git a/runtime/win32/win.c b/runtime/win32/win.c
-index bf6e4c5..29a16f0 100644
+index bf6e4c5..05f29b0 100644
 --- a/runtime/win32/win.c
 +++ b/runtime/win32/win.c
-@@ -387,11 +387,17 @@ static int points(int px)
+@@ -351,6 +351,7 @@ void win_init(void)
+ }
+ 
+ static void desktop_probe(void);
++static int player_size(int *w, int *h);
+ 
+ void host_window_create(const char *title, int w, int h)
+ {
+@@ -387,11 +388,17 @@ static int points(int px)
  static int game_w, game_h;
  void host_game_size(int *w, int *h) { *w = game_w; *h = game_h; }
  
@@ -21,7 +29,20 @@ index bf6e4c5..29a16f0 100644
  }
  
  void host_window_title(const char *title)
-@@ -573,6 +579,31 @@ void win_options(void)
+@@ -440,7 +447,11 @@ static void desktop_probe(void)
+     }
+     if (window)
+         goto measure;
+-    window = SDL_CreateWindow(PORT_TITLE, 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN |
++    int cw = 1280, ch = 720;
++    player_size(&cw, &ch);              /* (what a maximized window comes back to) */
++    mode_w = cw;                        /* (a window nobody touched is not the player's size) */
++    mode_h = ch;
++    window = SDL_CreateWindow(PORT_TITLE, cw, ch, SDL_WINDOW_RESIZABLE | SDL_WINDOW_VULKAN |
+                               SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
+     if (!window)
+         fatal("SDL_CreateWindow: %s", SDL_GetError());
+@@ -573,6 +584,74 @@ void win_options(void)
      }
  }
  
@@ -50,10 +71,53 @@ index bf6e4c5..29a16f0 100644
 +    options_save();
 +}
 +
++/* ... and the size the player gave it, too: options.txt window_size (points), once it has held still a second */
++static int player_size(int *w, int *h)
++{
++    int a = 0, b = 0;
++    if (deterministic || sscanf(option_str("window_size", ""), "%dx%d", &a, &b) != 2 || a < 320 || b < 240 || a > 16384 || b > 16384)
++        return 0;
++    *w = a;
++    *h = b;
++    return 1;
++}
++
++static void window_size_kept(void)
++{
++    static int lw, lh;
++    static Uint64 since;
++    int w = 0, h = 0, pw = 0, ph = 0;
++    if (deterministic || !window || fullscreen || start_fullscreen || (mode_sized && !mode_settled()) ||
++        (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN)) ||
++        !SDL_GetWindowSize(window, &w, &h)) {
++        lw = 0;
++        return;
++    }
++    if (w != lw || h != lh) {
++        lw = w;
++        lh = h;
++        since = SDL_GetTicks();
++        return;
++    }
++    if (SDL_GetTicks() - since < 1000 || (abs(w - mode_w) <= 2 && abs(h - mode_h) <= 2) ||
++        (player_size(&pw, &ph) && pw == w && ph == h))
++        return;
++    char v[32];
++    snprintf(v, sizeof v, "%dx%d", w, h);
++    LOG(LOG_WIN, "the window is %s by the player", v);
++    option_set("window_size", v);
++    options_save();
++    mode_w = w;                         /* (kept now: nothing more to save until it changes) */
++    mode_h = h;
++}
++
++extern int widescreen_on(void) __attribute__((weak));   /* (runtime/d3d7: a port without it is 4:3 here) */
++extern float ws_aspect __attribute__((weak));
++
  void host_display_mode(int w, int h)
  {
      LOG(LOG_WIN, "display mode %dx%d", w, h);
-@@ -590,13 +621,31 @@ void host_display_mode(int w, int h)
+@@ -590,13 +669,48 @@ void host_display_mode(int w, int h)
      int k = 1;
      while ((k + 1) * w <= dw * 9 / 10 && (k + 1) * h <= dh * 9 / 10)
          k++;
@@ -70,14 +134,31 @@ index bf6e4c5..29a16f0 100644
 +        return;
 +    if (mode_settled() && (maxed || abs(ww - mode_w) > 2 || abs(wh - mode_h) > 2))
 +        return;
++    int nw = points(k * w), nh = points(k * h), pw = 0, ph = 0;
++    if (player_size(&pw, &ph)) {        /* the player's own, if it still fits the screen */
++        if (mode_sized && !maxed)
++            return;
++        nw = pw < points(dw) ? pw : points(dw);
++        nh = ph < points(dh) ? ph : points(dh);
++    } else if (!deterministic && !strcasecmp(option_str("resolution", PORT_DEFAULT_RESOLUTION), "native")) {
++        /* (the picture has the window's size: two thirds of the screen, in the picture's own shape, not the mode's 640x480) */
++        float shape = (float)w / (float)h;
++        if (&widescreen_on && &ws_aspect && widescreen_on())
++            shape = ws_aspect > 1.34f ? ws_aspect : (float)dw / (float)dh;
++        float fh = (float)dh * 2.0f / 3.0f, fw = fh * shape;
++        if (fw > (float)dw * 0.9f)
++            fw = (float)dw * 0.9f, fh = fw / shape;
++        nw = points((int)lroundf(fw));
++        nh = points((int)lroundf(fh));
++    }
 +    if (maxed) {
          if (w == dw && h == dh)
              return;                     /* the desktop size: stays maximized */
          SDL_RestoreWindow(window);
      }
 -    SDL_SetWindowSize(window, points(k * w), points(k * h));
-+    mode_w = points(k * w);
-+    mode_h = points(k * h);
++    mode_w = nw;
++    mode_h = nh;
 +    SDL_SetWindowSize(window, mode_w, mode_h);
      SDL_SetWindowPosition(window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
 +    if (keep)
@@ -87,7 +168,7 @@ index bf6e4c5..29a16f0 100644
  }
  
  void host_cursor_visible(int visible)
-@@ -748,6 +797,8 @@ void host_pump(void)
+@@ -748,6 +862,8 @@ void host_pump(void)
                  raw_mouse(0, 0, -1, 0, (int)(e.wheel.y * 120));
              }
              break;
@@ -96,11 +177,12 @@ index bf6e4c5..29a16f0 100644
          case SDL_EVENT_WINDOW_FOCUS_GAINED:
              input_focus(1);
              post_message(0x001c, 1, 0);                     /* WM_ACTIVATEAPP */
-@@ -788,6 +839,7 @@ void host_pump(void)
+@@ -788,6 +904,8 @@ void host_pump(void)
              break;
          }
      }
 +    window_state();
++    window_size_kept();
  }
  
  void win_pump(void)

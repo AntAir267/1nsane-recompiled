@@ -505,9 +505,20 @@ static void place_shift(CPU *c)
         WF32(c->esp + 4, RF32(c->esp + 4) + shift);
 }
 
-/* 0x481380(x, y, text): a line of text */
+static void draw_queued(CPU *c);
+/* 0x481380(x, y, text): a line of text. The race HUD's lines are queued and drawn as one: a message at the bottom and the
+   place at the top were then one piece, over the whole height, for the renderer's moves to the edges and HUD SIZE. Drawn
+   apart instead. */
+extern int ws_hud_part;
 static int text_draw_hook(CPU *c)
 {
+    if (ws_race_depth > 0 && ws_hud_depth > 0 && ws_menu_depth == 0 && widescreen_on()) {
+        float ty = RF32(c->esp + 8);
+        int part = ty < -0.2f ? 1 : ty > 0.2f ? 2 : 3;
+        if (ws_hud_part && part != ws_hud_part)
+            draw_queued(c);
+        ws_hud_part = part;
+    }
     classes_browse_sync();              /* Vehicle > Browse's position follows the chosen car */
     place_shift(c);
     if (!tbl.on)

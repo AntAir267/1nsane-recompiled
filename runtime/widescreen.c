@@ -84,6 +84,22 @@ static void parse(void)
    pieces go to the screen edge they sit nearest; other flat drawings of a race frame (the name
    labels over the cars) follow the widened view; menus keep their layout. */
 int ws_race_depth, ws_hud_depth, ws_menu_depth;
+/* HUD SIZE (options.txt hud_size = original | large; issue #34). The pieces are as large as the 4:3 picture's at the screen's
+   height; GOG's widescreen patch draws them by its width, a third larger at 16:9. LARGE does the same, no larger on wider
+   screens. In the race's own HUD and dashboard only: a replay's controls and the menus stay. */
+float ws_hud_scale = 1.0f;
+int ws_hud_part;      /* the part of the screen the HUD's last line of text is in (opponents.c text_draw_hook) */
+static void hud_in(void)
+{
+    ws_hud_depth++;
+    ws_hud_part = 0;
+    ws_hud_scale = !strcasecmp(option_str("hud_size", "original"), "large") ? 4.0f / 3.0f : 1.0f;
+}
+static void hud_out(void)
+{
+    ws_hud_depth--;
+    ws_hud_scale = 1.0f;
+}
 extern int ws_projected_view_depth;     /* the renderer's (vk.c): views placed where the widened camera put them */
 #define WRAP(name, counter, fn) \
     static int name(CPU *c) { counter++; fn##_orig(c); counter--; return 1; }
@@ -103,12 +119,18 @@ static int race_dashboard_hook(CPU *c)
     static const float own[4] = {0.91f, 0.643f, 0.08f, 0.13f}, at[4] = {0.9112f, 0.6453f, 0.0926f, 0.1226f};
     if (!memcmp(gptr(DIAL_DAMAGE), own, sizeof own))
         memcpy(gptr(DIAL_DAMAGE), at, sizeof at);
-    ws_hud_depth++;
+    hud_in();
     F_00462c10_orig(c);
-    ws_hud_depth--;
+    hud_out();
     return 1;
 }
-WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
+static int race_hud_hook(CPU *c)
+{
+    hud_in();
+    F_00463bd0_orig(c);
+    hud_out();
+    return 1;
+}
 /* 0x45fb00(x, z, turn, x0, y0, x1, y1, range, colour, size): a map and the marks on it. The big map is one picture over
    the middle (0x463bd0, size 1; the small map's is a quarter of its option): its marks stay on it instead of going to
    the screen's edge as pieces of the HUD, where a car alone on the map (Free Roam) was marked a sixth of the 4:3 picture
@@ -117,8 +139,12 @@ WRAP(race_hud_hook, ws_hud_depth, F_00463bd0)
 static int race_map_hook(CPU *c)
 {
     int big = R32(c->esp + 4 + 9 * 4) == 0x3f800000u && R32(c->esp + 4) == 0x80000000u;
+    float scale = ws_hud_scale;
     ws_menu_depth += big;
+    if (big)
+        ws_hud_scale = 1.0f;
     F_0045fb00_orig(c);
+    ws_hud_scale = scale;
     ws_menu_depth -= big;
     return 1;
 }

@@ -127,6 +127,7 @@ static Setting settings[] = {
     {"MV_ENH_QRSETUP", "quick_race_setup", {"off", "on"}, {"OFF", "ON"}},
     /* left and right as the rear view shows them while looking back (camera.c; issue #30) */
     {"MV_ENH_REARSOUND", "rear_view_sound", {"original", "view"}, {"ORIGINAL", "WITH VIEW"}},
+    {"MV_ENH_HUDSIZE", "hud_size", {"original", "large"}, {"ORIGINAL", "LARGE"}},   /* in widescreen (widescreen.c; issue #34) */
     {"MV_ENH_INFO2", NULL, {0}, {0}},   /* the info line's second: the GPU */
 };
 static uint32_t texts[48];              /* program-memory buffers for the shown text */
@@ -134,7 +135,7 @@ static uint32_t texts[48];              /* program-memory buffers for the shown 
 enum { S_WIDESCREEN, S_DISPLAY, S_VSYNC, S_AA, S_TEXTURES, S_RUMBLE, S_VIDEOS, S_MODS, S_LANGUAGE, S_DEPTH,
        S_RESOLUTION, S_INFO, S_PROMPTS, S_HINTS, S_C_CARS, S_C_MAPS, S_C_CHAMPS, S_C_GENERATOR, S_C_WIN, S_C_WHEELS, S_C_HEADS,
        S_C_BOXERS, S_C_GRIP, S_C_GRAVITY, S_C_SIZE, S_DRAWDIST, S_DISTFADE, S_OPPONENTS, S_SHADOWS, S_AO, S_REFL,
-       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_REARSOUND, S_INFO2, NSETTINGS };
+       S_RSCALE, S_CLASSES, S_SMOKE, S_PRECISION, S_FRAMELIMIT, S_HEADLIGHTS, S_FONT, S_QRSETUP, S_REARSOUND, S_HUDSIZE, S_INFO2, NSETTINGS };
 
 /* ------------------------------------------------------------------ cheats */
 /* What each code sets (the handler at 0x475c01 compares the typed text with codes.cfg's list
@@ -387,7 +388,7 @@ static void setting_step(CPU *c, int i, int dir)
 SLOT(0) SLOT(1) SLOT(2) SLOT(3) SLOT(4) SLOT(5) SLOT(6) SLOT(7) SLOT(8) SLOT(9) SLOT(10) SLOT(11)
 SLOT(12) SLOT(13) SLOT(14) SLOT(15) SLOT(16) SLOT(17) SLOT(18) SLOT(19) SLOT(20) SLOT(21) SLOT(22)
 SLOT(23) SLOT(24) SLOT(25) SLOT(26) SLOT(27) SLOT(28) SLOT(29) SLOT(30) SLOT(31) SLOT(32) SLOT(33) SLOT(34)
-SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40)
+SLOT(35) SLOT(36) SLOT(37) SLOT(38) SLOT(39) SLOT(40) SLOT(41)
 static void (*const slot_fns[][3])(CPU *) = {
     {get_0, next_0, prev_0}, {get_1, next_1, prev_1}, {get_2, next_2, prev_2}, {get_3, next_3, prev_3},
     {get_4, next_4, prev_4}, {get_5, next_5, prev_5}, {get_6, next_6, prev_6}, {get_7, next_7, prev_7},
@@ -399,7 +400,7 @@ static void (*const slot_fns[][3])(CPU *) = {
     {get_27, next_27, prev_27}, {get_28, next_28, prev_28}, {get_29, next_29, prev_29}, {get_30, next_30, prev_30},
     {get_31, next_31, prev_31}, {get_32, next_32, prev_32}, {get_33, next_33, prev_33}, {get_34, next_34, prev_34},
     {get_35, next_35, prev_35}, {get_36, next_36, prev_36}, {get_37, next_37, prev_37},
-    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40}};
+    {get_38, next_38, prev_38}, {get_39, next_39, prev_39}, {get_40, next_40, prev_40}, {get_41, next_41, prev_41}};
 _Static_assert(sizeof slot_fns / sizeof slot_fns[0] == NSETTINGS, "one slot per setting");
 
 /* ------------------------------------------------------------------ the game's lines with our steps
@@ -565,6 +566,7 @@ static const char page[] =
     "\tmp \"RUMBLE\" /select MV_ENH_RUMBLE\n"
     "\tmp \"BUTTON PROMPTS\" /select MV_ENH_PROMPTS\n"
     "\tmp \"CONTROL HINTS\" /select MV_ENH_HINTS\n"
+    "\tmp \"HUD SIZE\" /select MV_ENH_HUDSIZE\n"
     "\tmp \"REAR VIEW SOUND\" /select MV_ENH_REARSOUND\n"
     "\tmp \"FONT\" /select MV_ENH_FONT\n"
     "\tmp \"INTRO VIDEOS\" /select MV_ENH_VIDEOS\n"
@@ -577,7 +579,7 @@ static const char page[] =
     "\tmp \"BACK\" [ENTER: MA_BACK]\n"
     "\tblock state in\n\t\t{\n\t\tpos 100 -76\n\t\t}\n"
     "\tblock state out\n\t\t{\n\t\tpos 150 -76\n\t\t}\n"
-    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 163\n"
+    "\tblock rect menucsik\n\t{\n\t\t\tpos -100 -83\n\t\t\tpri -10\n\t\t\tsize 200 170\n"
     "\t\t\talpha 0 255 255 0\n\t\t\tcolor 0 5 25 42 \n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos 100 -83\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -83\n\t\t\t}\n\t}\n"
@@ -587,15 +589,15 @@ static const char page[] =
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos 150 -92\n\t\t\t}\n\t}\n"
     "\tblock text setting\n\t{\n\t\t\tpos -83 -76\n\t\t\tfont text 4\n"
     "\t\t\ttext \"$MV_ENH_RUMBLE\"\n\t\t\ttext \"$MV_ENH_PROMPTS\"\n\t\t\ttext \"$MV_ENH_HINTS\"\n"
-    "\t\t\ttext \"$MV_ENH_REARSOUND\"\n\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
+    "\t\t\ttext \"$MV_ENH_HUDSIZE\"\n\t\t\ttext \"$MV_ENH_REARSOUND\"\n\t\t\ttext \"$MV_ENH_FONT\"\n\t\t\ttext \"$MV_ENH_VIDEOS\"\n\t\t\ttext \"$MV_ENH_MODS\"\n\t\t\ttext \"$MV_ENH_CLASSES\"\n"
     "\t\t\ttext \"$MV_ENH_LANGUAGE\"\n\t\t\ttext \"$MV_ENH_OPPONENTS\"\n\t\t\ttext \"$MV_ENH_QRSETUP\"\n"
     "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n"
     "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 -76\n\t\t\t}\n\t}\n"
     /* the note left of CHEATS and BACK (the settings' column is empty there) */
-    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 56\n\t\t\tfont text 11\n"
+    "\tblock text enhancednote\n\t{\n\t\t\tpos -83 67\n\t\t\tfont text 11\n"
     "\t\t\ttext \"* the next time the game starts\"\n"
-    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 56\n\t\t\t}\n"
-    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 56\n\t\t\t}\n\t}\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -200 67\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -200 67\n\t\t\t}\n\t}\n"
     "}\n\n"
     /* MORE VIDEO OPTIONS (from VIDEO OPTIONS): the screen, and what the 3D world looks like past the
        game's own lines */
@@ -972,11 +974,12 @@ static const char page_ingame[] =
                 "\tmp \"RUMBLE\" /select MV_ENH_RUMBLE\n"
                 "\tmp \"BUTTON PROMPTS\" /select MV_ENH_PROMPTS\n"
                 "\tmp \"CONTROL HINTS\" /select MV_ENH_HINTS\n"
-                "\tmp \"REAR VIEW SOUND\" /select MV_ENH_REARSOUND\n"
+                "\tmp \"HUD SIZE\" /select MV_ENH_HUDSIZE\n"
+    "\tmp \"REAR VIEW SOUND\" /select MV_ENH_REARSOUND\n"
                 "\tmp \"FONT\" /select MV_ENH_FONT\n",
                 "\t\ttext \"$MV_ENH_RUMBLE\"\n\t\ttext \"$MV_ENH_PROMPTS\"\n\t\ttext \"$MV_ENH_HINTS\"\n"
-                "\t\ttext \"$MV_ENH_REARSOUND\"\n\t\ttext \"$MV_ENH_FONT\"\n",
-                "69");
+                "\t\ttext \"$MV_ENH_HUDSIZE\"\n\t\ttext \"$MV_ENH_REARSOUND\"\n\t\ttext \"$MV_ENH_FONT\"\n",
+                "80");
 
 static char *patch_ingame(const char *in)
 {

@@ -33,6 +33,7 @@ Options > Enhanced Options; the ones that can change mid-race are in the pause m
   (`camera_deadzone`, percent, default 15, for a drifting stick)
 - REAR VIEW SOUND: left and right as you see them while you look back, for the in-car and chase cameras
   (the original keeps them as if you looked ahead)
+- HUD SIZE: LARGE makes the race HUD bigger in widescreen, a third at 16:9, as GOG's widescreen patch does
 - On fast screens the race HUD's checkpoint panel flashes at its 60 fps pace (`hud_fps`, 30 steps a
   second), no longer non-stop while the arrow points at the flag carrier (`hud_flag_flash = on` for
   the original), and `menu_fps` (off) can hold the menus to a frame rate such as 60 outside a race; 0 for either gives the
@@ -75,8 +76,8 @@ Mostly on these two computers:
   on a PC with an NVIDIA GeForce RTX 4070 and on clean Ubuntu 20.04 and 24.04.
 - **Windows:** desktop PC: AMD Ryzen 7, NVIDIA GeForce RTX 4070 (driver 617.14), 4K HDR
   display; Windows 11 Pro 25H2 (build 26200). The finished Windows download (0.3.1) has been
-  tested on another desktop PC: NVIDIA GeForce RTX 3060, Windows 11. The Windows version of 0.3.2
-  hasn't been tested at all yet.
+  tested on another desktop PC: NVIDIA GeForce RTX 3060, Windows 11. 0.3.2 has been set up
+  and played on a third, by one of our players: NVIDIA GeForce RTX 3070.
 
 ## Layout
 
