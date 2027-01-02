@@ -3,6 +3,12 @@
 You need your own copy of the **GOG release** of 1NSANE. The build translates its Game.exe into
 C (gen/) and compiles that with the runtime into one program.
 
+Get the repository with the toolkits it uses (they are submodules, one inside the other):
+
+    git clone --recursive <this repository>
+
+or, in a copy you already have, `git submodule update --init --recursive`.
+
 ## The game's files
 
 The program looks for the game in its user folder, `game/` inside:

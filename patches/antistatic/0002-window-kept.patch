@@ -1,8 +1,8 @@
 diff --git a/runtime/win32/win.c b/runtime/win32/win.c
-index bf6e4c5..05f29b0 100644
+index 7487648..2a51280 100644
 --- a/runtime/win32/win.c
 +++ b/runtime/win32/win.c
-@@ -351,6 +351,7 @@ void win_init(void)
+@@ -323,6 +323,7 @@ void win_init(void)
  }
  
  static void desktop_probe(void);
@@ -10,7 +10,7 @@ index bf6e4c5..05f29b0 100644
  
  void host_window_create(const char *title, int w, int h)
  {
-@@ -387,11 +388,17 @@ static int points(int px)
+@@ -359,11 +360,17 @@ static int points(int px)
  static int game_w, game_h;
  void host_game_size(int *w, int *h) { *w = game_w; *h = game_h; }
  
@@ -29,7 +29,7 @@ index bf6e4c5..05f29b0 100644
  }
  
  void host_window_title(const char *title)
-@@ -440,7 +447,11 @@ static void desktop_probe(void)
+@@ -412,7 +419,11 @@ static void desktop_probe(void)
      }
      if (window)
          goto measure;
@@ -42,10 +42,26 @@ index bf6e4c5..05f29b0 100644
                                SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN);
      if (!window)
          fatal("SDL_CreateWindow: %s", SDL_GetError());
-@@ -573,6 +584,74 @@ void win_options(void)
-     }
- }
+@@ -518,6 +529,8 @@ int host_refresh_hz(void)
+ void *host_sdl_window(void) { return window; }
+ int host_fullscreen(void) { return window ? fullscreen || start_fullscreen : start_fullscreen; }
  
++static void fullscreen_set(int want);
++static void first_window(void);
+ /* Enhanced options changed in the game's menu: display (only once set) and rumble */
+ void win_options(void)
+ {
+@@ -539,15 +552,84 @@ void win_options(void)
+     if (!window || !d || start_fullscreen) return;
+     int want = !strcasecmp(d, "fullscreen");
+     if (want != fullscreen) {
+-        fullscreen = want;
+-        if (want) screen_place();
+-        SDL_SetWindowFullscreen(window, want);
++        fullscreen_set(want);
++    }
++}
++
 +#ifndef PORT_DEFAULT_RESOLUTION
 +#define PORT_DEFAULT_RESOLUTION "original"      /* (as runtime/d3d7/vk.c) */
 +#endif
@@ -82,24 +98,24 @@ index bf6e4c5..05f29b0 100644
 +    return 1;
 +}
 +
-+static void window_size_kept(void)
++static void window_size_kept(int closing)      /* (closing: the window is being closed, so it need not hold still) */
 +{
 +    static int lw, lh;
 +    static Uint64 since;
 +    int w = 0, h = 0, pw = 0, ph = 0;
-+    if (deterministic || !window || fullscreen || start_fullscreen || (mode_sized && !mode_settled()) ||
++    if (deterministic || !window || fullscreen || start_fullscreen || SDL_GetTicks() - mode_at < 1000 ||
 +        (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIDDEN)) ||
 +        !SDL_GetWindowSize(window, &w, &h)) {
 +        lw = 0;
 +        return;
 +    }
-+    if (w != lw || h != lh) {
++    if (!closing && (w != lw || h != lh)) {
 +        lw = w;
 +        lh = h;
 +        since = SDL_GetTicks();
 +        return;
-+    }
-+    if (SDL_GetTicks() - since < 1000 || (abs(w - mode_w) <= 2 && abs(h - mode_h) <= 2) ||
+     }
++    if ((!closing && SDL_GetTicks() - since < 1000) || (abs(w - mode_w) <= 2 && abs(h - mode_h) <= 2) ||
 +        (player_size(&pw, &ph) && pw == w && ph == h))
 +        return;
 +    char v[32];
@@ -109,15 +125,21 @@ index bf6e4c5..05f29b0 100644
 +    options_save();
 +    mode_w = w;                         /* (kept now: nothing more to save until it changes) */
 +    mode_h = h;
-+}
-+
+ }
+ 
 +extern int widescreen_on(void) __attribute__((weak));   /* (runtime/d3d7: a port without it is 4:3 here) */
 +extern float ws_aspect __attribute__((weak));
 +
++static int last_mode_w, last_mode_h;            /* the game's last mode, full screen or not */
  void host_display_mode(int w, int h)
  {
      LOG(LOG_WIN, "display mode %dx%d", w, h);
-@@ -590,13 +669,48 @@ void host_display_mode(int w, int h)
++    last_mode_w = w;
++    last_mode_h = h;
+     if (window && start_fullscreen) {
+         start_fullscreen = 0;
+         fullscreen = 1;
+@@ -562,13 +644,73 @@ void host_display_mode(int w, int h)
      int k = 1;
      while ((k + 1) * w <= dw * 9 / 10 && (k + 1) * h <= dh * 9 / 10)
          k++;
@@ -165,11 +187,56 @@ index bf6e4c5..05f29b0 100644
 +        SDL_MaximizeWindow(window);     /* (the size above is the one it comes back to) */
 +    mode_sized = 1;
 +    mode_at = SDL_GetTicks();
++}
++
++/* Full screen on or off (Alt+Enter, the options page). A start in full screen never sized the window: leaving it the
++   first time does, to the player's own size or state, and what they do to it from then on is kept as in any window */
++static int first_windowed;
++static void fullscreen_set(int want)
++{
++    fullscreen = want;
++    if (want) screen_place();
++    SDL_SetWindowFullscreen(window, want);
++    if (want || deterministic)
++        return;
++    mode_at = SDL_GetTicks();           /* (the change back is ours: looked at once it has arrived) */
++    first_windowed = !mode_sized && last_mode_w > 0;
++}
++
++/* (a size asked for while the window is still leaving full screen can be lost: so a moment later) */
++static void first_window(void)
++{
++    if (!first_windowed || fullscreen || SDL_GetTicks() - mode_at < 400 ||
++        (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MINIMIZED)))
++        return;
++    first_windowed = 0;
++    if (!mode_sized)
++        host_display_mode(last_mode_w, last_mode_h);
  }
  
  void host_cursor_visible(int visible)
-@@ -748,6 +862,8 @@ void host_pump(void)
-                 raw_mouse(0, 0, -1, 0, (int)(e.wheel.y * 120));
+@@ -596,9 +738,7 @@ int host_shift_down(void) { return vk_state[0x10]; }
+ static void key_event(const SDL_KeyboardEvent *k, int down)
+ {
+     if (down && k->scancode == SDL_SCANCODE_RETURN && (k->mod & SDL_KMOD_ALT)) {
+-        fullscreen = !fullscreen;
+-        if (fullscreen) screen_place();
+-        SDL_SetWindowFullscreen(window, fullscreen);
++        fullscreen_set(!fullscreen);
+         option_set("display", fullscreen ? "fullscreen" : "window");
+         options_save();
+         return;
+@@ -691,6 +831,8 @@ void host_pump(void)
+             continue;
+         switch (e.type) {
+         case SDL_EVENT_QUIT:
++            window_state();
++            window_size_kept(1);
+             post_message(0x0010, 0, 0);                     /* WM_CLOSE */
+             break;
+         case SDL_EVENT_KEY_DOWN: key_event(&e.key, 1); break;
+@@ -733,6 +875,8 @@ void host_pump(void)
+                 post_message(0x020a, (uint32_t)(int)(e.wheel.y * 120) << 16, ((uint32_t)my << 16) | ((uint32_t)mx & 0xffff));
              }
              break;
 +        case SDL_EVENT_WINDOW_MAXIMIZED:
@@ -177,12 +244,13 @@ index bf6e4c5..05f29b0 100644
          case SDL_EVENT_WINDOW_FOCUS_GAINED:
              input_focus(1);
              post_message(0x001c, 1, 0);                     /* WM_ACTIVATEAPP */
-@@ -788,6 +904,8 @@ void host_pump(void)
+@@ -762,6 +906,9 @@ void host_pump(void)
              break;
          }
      }
++    first_window();
 +    window_state();
-+    window_size_kept();
++    window_size_kept(0);
  }
  
  void win_pump(void)

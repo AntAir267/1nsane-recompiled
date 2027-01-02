@@ -903,6 +903,15 @@ static char *quick_race_setup(char *in)
     return subst_block(out, "block menu quickracemenu", "size 200 125", "size 200 137");
 }
 
+#ifndef PORT_VERSION
+#define PORT_VERSION ""                 /* (the Makefile's: tools/release/VERSION) */
+#endif
+/* our version in the OPTIONS page's corner (issue #37); in and out from below (from the left, 4:3 kept a pixel of it at the edge) */
+static const char version_info[] =
+    "\tblock text recompver\n\t{\n\t\t\tpos -98 78\n\t\t\tfont text 11\n\t\t\ttext \"RECOMPILED " PORT_VERSION "\"\n"
+    "\t\tblock state in\n\t\t\t{\n\t\t\tpos -98 120\n\t\t\t}\n"
+    "\t\tblock state out\n\t\t\t{\n\t\t\tpos -98 120\n\t\t\t}\n\t}\n";
+
 static char *patch_menu(const char *in)
 {
     const char *vis_mode = find_in_block(in, "block menu videoopmenu", "/select MV_VID_VISIBILITYRANGE");
@@ -917,8 +926,9 @@ static char *patch_menu(const char *in)
          "\tmp \"MORE VIDEO OPTIONS\" [ENTER: videoopmenu:out enhgfxmenu:in enhgfxmenu:run]\r\n"},
         {block_end(in, "block menu videoopmenu"), video_info},
         {script_end(in), page},
+        {block_end(in, "block menu optionsmenu"), version_info},
     };
-    char *out = apply_edits(in, e, 6, "the menu script");
+    char *out = apply_edits(in, e, 7, "the menu script");
     /* VIDEO OPTIONS, a line longer: up by 10 (the menu, its panel, its settings' column), the panel
        taller */
     static const char *const up[][2] = {{"pos -0 -70", "pos -0 -80"}, {"pos 100 -70", "pos 100 -80"},

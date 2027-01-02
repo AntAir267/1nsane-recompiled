@@ -27,6 +27,10 @@ AS_SRC = $(wildcard $(AS_RT)/win32/*.c) $(wildcard $(AS_RT)/d3d7/*.c) $(AS_RT)/c
 AS_OBJ = $(patsubst %.c,build/obj/as_%.o,$(notdir $(AS_SRC)))
 AS_H = $(wildcard $(AS_RT)/win32/*.h $(AS_RT)/cpu/*.h $(AS_RT)/d3d7/*.h $(AS_RT)/d3d7/shaders/*.h)
 vpath %.c $(AS_RT)/win32 $(AS_RT)/d3d7 $(AS_RT)/cpu
+# the release (0.3.4-alpha): in the OPTIONS page's corner and the Windows program's properties
+VERSION := $(shell cat tools/release/VERSION)
+comma := ,
+
 # The code files recomp.py wrote, listed in gen/files.mk once it has run (a fresh tree has none
 # yet: make writes the list after translating, then reads it again).
 -include gen/files.mk
@@ -61,11 +65,17 @@ all: build/helpers.stamp
 $(RT_OBJ) $(AS_OBJ): $(AS_RT)/win/compat.h
 build/obj/as_platform.o: $(AS_RT)/win/platform.c $(AS_RT)/win/*.h $(AS_RT)/win/sys/*.h runtime/port.h $(AS_H) gen/funcs.h | build/obj
 	$(CC) $(CFLAGS_RT) -c $< -o $@
-build/obj/rt_platform_win_res.o: runtime/win/1nsane.rc runtime/win/1nsane.manifest | build/obj
+# (the version shown in the file's properties: 0.3.4-alpha, and as four numbers)
+build/obj/1nsane.rc: runtime/win/1nsane.rc tools/release/VERSION | build/obj
+	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@NUMBERS@/$(subst .,$(comma),$(firstword $(subst -, ,$(VERSION)))),0/' $< > $@
+build/obj/rt_platform_win_res.o: build/obj/1nsane.rc runtime/win/1nsane.manifest | build/obj
 	windres -I runtime/win $< -O coff -o $@
 endif
 
 all: build/1nsane$(EXE)
+
+build/obj/rt_enhanced.o: CFLAGS_RT += -DPORT_VERSION='"$(VERSION)"'
+build/obj/rt_enhanced.o: tools/release/VERSION
 
 # AntiStatic changes this game needs before the toolkit releases them (patches/antistatic, its README):
 # applied to the pinned copy once (a patch already in it is left alone); deleted when the game moves to
